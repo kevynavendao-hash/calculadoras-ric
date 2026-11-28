@@ -7,6 +7,10 @@ App web instalable (PWA) con cálculos para instalaciones de consumo según los 
 Pregunta tipo de consumidor, empalme, canalizaciones (embutida, a la vista, intemperie, subterránea), recintos con centros y enchufes, y equipos. Entrega:
 mínimos por recinto (RIC N°10), demanda (RIC N°03), circuitos con protección, curva, sección, conductor, ducto y caída de tensión, tablero de ejemplo con diferenciales y reserva de 25% (RIC N°02 y N°10), alimentador, materiales por tipo de canalización (RIC N°04) y datos faltantes.
 
+## Preguntas RIC
+
+Buscador sin conexión sobre el texto de los pliegos (`ric-index.json`, generado con `tools/indexar.py` desde los PDF con `pdftotext -layout`). Muestra los puntos numerados que responden la pregunta, con pliego y número.
+
 ## Calculadoras
 
 | Calculadora | Fuente |

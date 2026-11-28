@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import { construir, buscar } from '../buscador.js';
+const idx = construir(JSON.parse(fs.readFileSync(new URL('../ric-index.json', import.meta.url))));
+const top = (q, k = 3) => buscar(idx, q, k).map((r) => `${r.pliego} ${r.punto}`);
+test('altura de molduras', () => assert.ok(top('¿A qué altura van las molduras?').includes('RIC N°04 7.7.5')));
+test('altura canalización embutida', () => assert.ok(top('¿A qué altura del piso va la canalización embutida?').includes('RIC N°04 7.16.3.3')));
+test('profundidad subterránea', () => assert.ok(top('¿Qué profundidad debe tener un ducto subterráneo?').includes('RIC N°04 7.9.7.2')));
+test('circuitos por diferencial', () => assert.ok(top('¿Cuántos circuitos puede tener un diferencial?').includes('RIC N°10 5.1.3.7')));
+test('reunión de personas', () => assert.ok(top('¿Qué conductores se usan en lugares de reunión de personas?').includes('RIC N°04 5.5')));

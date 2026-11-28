@@ -1,6 +1,7 @@
 import * as C from './calc.js';
 import * as D from './data.js';
 import { vistaAsistente } from './asistente.js';
+import { vistaBuscador } from './buscador.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -354,6 +355,7 @@ function home() {
   $('#back').hidden = true;
   app.innerHTML = `<p class="intro">Cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC.</p>
     <a class="hero" href="#/instalacion"><span class="ic">🏗️</span><span><b>Nueva instalación</b><small>Responde unas preguntas y obtén circuitos, protecciones, tablero, conductores, ductos y materiales según RIC.</small></span></a>
+    <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
     <div class="tiles">${CALCS.map((c) => `<a class="tile" href="#/${c.id}"><span class="ic">${c.icon}</span><b>${c.titulo}</b><small>${c.sub}</small></a>`).join('')}</div>
     <p class="disclaimer">Herramienta de apoyo. Los resultados no reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>`;
 }
@@ -442,7 +444,8 @@ function compute(calc) {
 function route() {
   const id = location.hash.replace(/^#\/?/, '');
   const calc = CALCS.find((c) => c.id === id);
-  if (id === 'instalacion') { $('#back').hidden = false; vistaAsistente(app, state, save, (t) => { $('#title').textContent = t; }); }
+  if (id === 'preguntas') { $('#back').hidden = false; vistaBuscador(app, (t) => { $('#title').textContent = t; }); }
+  else if (id === 'instalacion') { $('#back').hidden = false; vistaAsistente(app, state, save, (t) => { $('#title').textContent = t; }); }
   else calc ? view(calc) : home();
   window.scrollTo(0, 0);
 }

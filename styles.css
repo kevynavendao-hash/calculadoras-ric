@@ -63,3 +63,10 @@ details summary{cursor:pointer;color:var(--pri);font-size:14px;margin-top:8px}
 .chips .bad-t{border-color:var(--bad);color:var(--bad)}
 ul.tab,ul.small{padding-left:18px;font-size:14px}ul.tab li{margin:4px 0}
 .result ul{padding-left:18px;font-size:14px}.result li{margin:3px 0}
+.hero.alt{background:#1d5c45}
+.sug{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:inherit;font-size:13px;padding:7px 10px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;text-align:left}
+.hit-h{display:flex;flex-direction:column;margin-bottom:4px}.hit-h b{color:var(--pri)}.hit-h small{color:var(--mute);font-size:12px}
+.hit-t{margin:4px 0;font-size:14.5px}
+mark{background:#f2a90055;color:inherit;border-radius:3px;padding:0 1px}
+.more{border:0;background:none;color:var(--pri);font:inherit;font-size:13.5px;padding:0;cursor:pointer}
