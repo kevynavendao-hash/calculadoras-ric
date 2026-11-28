@@ -2,6 +2,7 @@ import * as C from './calc.js';
 import * as D from './data.js';
 import { vistaAsistente } from './asistente.js';
 import { vistaBuscador } from './buscador.js';
+import { guiaMedicion, NOTA_RIC_MEDICION } from './medicion.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -229,13 +230,13 @@ const CALCS = [
     ejemploTxt: 'Barra Copperweld de 1,5 m en terreno cultivable, diferencial de 300 mA.',
     calc(v) {
       if (v.modo === 'rho') {
-        if (!v.a || !v.R) return null;
-        const rho = v.metodo === 'wenner' ? C.resistividadWenner(v) : v.n ? C.resistividadSchlumberger(v) : null;
-        if (rho == null) return null;
+        const guia = guiaMedicion(v.metodo) + ref(NOTA_RIC_MEDICION);
+        const rho = !v.a || !v.R ? null : v.metodo === 'wenner' ? C.resistividadWenner(v) : v.n ? C.resistividadSchlumberger(v) : null;
+        if (rho == null) return `<p class="placeholder">Ingresa la separación y la lectura para calcular. Abajo tienes cómo hacer la medición.</p>${guia}`;
         const f = v.metodo === 'wenner' ? 'ρ = 2 · π · a · R' : 'ρ = π · n · (n + 1) · a · R';
         return `<div class="big">${fmt(rho, 1)} Ω·m</div><p class="formula">${f}</p>
-          <p class="note">Esta es la resistividad aparente a una profundidad aproximada a la separación a. Repite con varias separaciones (sondeo eléctrico vertical, anexo 6.6) y alas de hasta 100 m.</p>
-          ${tablaSuelos()}${ref('RIC N°06, anexo 6.6 y tabla 6.2.')}`;
+          <p class="note">Esta es la resistividad aparente a una profundidad aproximada a la separación. Repite con varias separaciones (sondeo eléctrico vertical, anexo 6.6) y alas de hasta 100 m.</p>
+          ${tablaSuelos()}${guia}`;
       }
       if (!v.rho || (v.tipo === 'placa' ? !v.P : !v.L)) return null;
       const R = C.resistenciaElectrodo(v);

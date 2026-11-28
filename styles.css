@@ -70,3 +70,6 @@ ul.tab,ul.small{padding-left:18px;font-size:14px}ul.tab li{margin:4px 0}
 .hit-t{margin:4px 0;font-size:14.5px}
 mark{background:#f2a90055;color:inherit;border-radius:3px;padding:0 1px}
 .more{border:0;background:none;color:var(--pri);font:inherit;font-size:13.5px;padding:0;cursor:pointer}
+.diag{width:100%;height:auto;color:var(--ink);background:var(--bg);border-radius:10px;margin:6px 0}
+.guia{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}
+.guia ol{padding-left:20px;font-size:14px}.guia li{margin:4px 0}
