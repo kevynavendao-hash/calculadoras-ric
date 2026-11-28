@@ -203,3 +203,26 @@ export function verificarAislamiento({ id, MOhm }) {
   const t = AISLAMIENTO.find((x) => x.id === id);
   return { ...t, cumple: MOhm >= t.min };
 }
+
+// ---------- Ducto según cantidad de conductores (RIC N°04, tablas 4.17, 4.19 y 4.21) ----------
+import { DUCTOS, DUCTOS_NOMINALES } from './data.js';
+const INTERIOR = 0.82; // relación aproximada Ø interior / Ø nominal en tubería conduit
+// cables: [{ familia:'dom'|'fuerza', S, n }]
+export function dimensionarDucto(cables, { subterraneo = false } = {}) {
+  const validos = cables.filter((c) => DUCTOS[c.familia]?.filas[c.S] && c.n > 0);
+  if (!validos.length) return null;
+  const n = validos.reduce((a, c) => a + c.n, 0);
+  let d;
+  let metodo;
+  if (validos.length === 1 && n <= 5) {
+    d = DUCTOS[validos[0].familia].filas[validos[0].S][2][n - 1];
+    metodo = `tabla ${DUCTOS[validos[0].familia].tabla}`;
+  } else {
+    const area = validos.reduce((a, c) => a + c.n * DUCTOS[c.familia].filas[c.S][1], 0);
+    const pct = n === 1 ? 0.5 : 0.33;
+    d = DUCTOS_NOMINALES.find((x) => Math.PI * (x * INTERIOR) ** 2 / 4 * pct >= area) ?? null;
+    metodo = `tabla 4.21 (${Math.round(pct * 100)}% de ocupación, área de conductores ${Math.round(area)} mm²)`;
+  }
+  if (subterraneo && d != null && d < 25) d = 25;
+  return { d, n, metodo, fn: n > 3 ? null : 1 };
+}

@@ -1,0 +1,254 @@
+// Interfaz del asistente "Nueva instalación"
+import { TIPOS_INSTALACION, RECINTOS, CANALIZACIONES, minimosRecinto, calcularInstalacion } from './instalacion.js';
+
+const fmt = (x, d = 2) => (x == null || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d }));
+const num = (v) => {
+  if (v == null) return null;
+  const s = String(v).trim().replace(',', '.');
+  if (s === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const sec = (s) => (s == null ? '–' : `${fmt(s)} mm²`);
+
+const VACIO = () => ({
+  tipo: 'vivienda', sistema: 'mono', canalizaciones: ['embutido'], canalAlimentador: 'embutido', costero: false,
+  largoAlimentador: '', largoCircuito: '', temp: '30',
+  recintos: [{ tipo: 'living' }], equipos: [],
+});
+
+const EJEMPLOS = {
+  casa: {
+    txt: 'Casa de 70 m² con 2 dormitorios, ampolletas LED, horno y calefactor eléctrico.',
+    datos: {
+      tipo: 'vivienda', sistema: 'mono', canalizaciones: ['embutido', 'intemperie'], canalAlimentador: 'embutido', costero: false,
+      largoAlimentador: '20', largoCircuito: '18', temp: '30',
+      recintos: [
+        { tipo: 'living', area: '18', wCentro: '15' }, { tipo: 'comedor', area: '12', wCentro: '15' },
+        { tipo: 'cocina', area: '9', wCentro: '15' }, { tipo: 'dormitorio', area: '12', wCentro: '12' },
+        { tipo: 'dormitorio', area: '9', wCentro: '12' }, { tipo: 'bano', area: '4', wCentro: '10' },
+        { tipo: 'lavadero', area: '4', wCentro: '10' }, { tipo: 'exterior', area: '20', centros: '2', wCentro: '20', enchufes: '1' },
+      ],
+      equipos: [{ nombre: 'Horno eléctrico', W: '2500' }, { nombre: 'Calefactor', W: '2000' }, { nombre: 'Refrigerador', W: '300' }],
+    },
+  },
+  local: {
+    txt: 'Local comercial de 80 m² con bodega, iluminación LED de 36 W y vitrina refrigerada.',
+    datos: {
+      tipo: 'comercio', sistema: 'mono', canalizaciones: ['vista'], canalAlimentador: 'vista', costero: false,
+      largoAlimentador: '25', largoCircuito: '20', temp: '30',
+      recintos: [{ tipo: 'local', area: '65', centros: '12', wCentro: '36' }, { tipo: 'bodega', area: '12', centros: '2', wCentro: '36', enchufes: '1' }, { tipo: 'bano', area: '3', centros: '1', wCentro: '10' }],
+      equipos: [{ nombre: 'Vitrina refrigerada', W: '1800', motor: true }, { nombre: 'Caja registradora y PC', W: '400' }],
+    },
+  },
+  reunion: {
+    txt: 'Restaurante trifásico de 150 m² con alimentador subterráneo de 40 m.',
+    datos: {
+      tipo: 'reunion', sistema: 'tri', canalizaciones: ['vista', 'subterraneo'], canalAlimentador: 'subterraneo', costero: false,
+      largoAlimentador: '40', largoCircuito: '20', temp: '30',
+      recintos: [{ tipo: 'sala', nombre: 'Comedor público', area: '100', centros: '20', wCentro: '24', enchufes: '6' }, { tipo: 'cocina', nombre: 'Cocina industrial', area: '35', centros: '6', wCentro: '36', enchufes: '6', wEnchufe: '500' }, { tipo: 'bano', area: '15', centros: '3', wCentro: '12' }],
+      equipos: [{ nombre: 'Horno', W: '6000' }, { nombre: 'Cámara de frío', W: '2200', motor: true }, { nombre: 'Campana extractora', W: '750', motor: true }],
+    },
+  },
+};
+
+export function vistaAsistente(app, state, save, setTitle) {
+  state.instalacion ??= VACIO();
+  const s = state.instalacion;
+  setTitle('Nueva instalación');
+
+  const render = () => {
+    const recHTML = s.recintos.map((r, i) => {
+      const min = minimosRecinto(s.tipo, { tipo: r.tipo, area: num(r.area), perimetro: num(r.perimetro) });
+      return `<div class="rec" data-i="${i}">
+        <div class="rec-h"><select data-k="tipo">${Object.entries(RECINTOS).map(([k, v]) => `<option value="${k}" ${r.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+        <button type="button" class="del" data-del="rec" aria-label="Quitar">✕</button></div>
+        <div class="g2">
+          <label><span>Nombre (opcional)</span><input data-k="nombre" value="${esc(r.nombre)}"></label>
+          <label><span>Superficie (m²)</span><input data-k="area" inputmode="decimal" value="${esc(r.area)}"></label>
+          <label><span>Centros de luz</span><input data-k="centros" inputmode="numeric" value="${esc(r.centros)}" placeholder="mín. ${min.centros}"></label>
+          <label><span>W por luminaria</span><input data-k="wCentro" inputmode="decimal" value="${esc(r.wCentro)}" placeholder="100"></label>
+          <label><span>Enchufes</span><input data-k="enchufes" inputmode="numeric" value="${esc(r.enchufes)}" placeholder="mín. ${min.enchufes}"></label>
+          <label><span>W por enchufe</span><input data-k="wEnchufe" inputmode="decimal" value="${esc(r.wEnchufe)}" placeholder="250"></label>
+        </div>
+        <small class="min">Mínimo RIC: ${min.centros} centros y ${min.enchufes} enchufes${min.ref ? ` (${min.ref})` : ''}. Si dejas en blanco se usa el mínimo.</small>
+        ${min.notas.map((n) => `<small class="min warn-s">${n}</small>`).join('')}
+      </div>`;
+    }).join('');
+    const eqHTML = s.equipos.map((e, i) => `<div class="rec" data-e="${i}"><div class="g2">
+        <label><span>Equipo</span><input data-k="nombre" value="${esc(e.nombre)}" placeholder="Ej: horno, calefón, aire acondicionado"></label>
+        <label><span>Potencia (W)</span><input data-k="W" inputmode="decimal" value="${esc(e.W)}"></label></div>
+        <div class="rec-h"><label class="chk"><input type="checkbox" data-k="motor" ${e.motor ? 'checked' : ''}> Tiene motor o compresor</label>
+        <button type="button" class="del" data-del="eq" aria-label="Quitar">✕</button></div></div>`).join('');
+
+    app.innerHTML = `
+      <p class="intro">Responde lo que sepas. Con eso armo una propuesta de circuitos, protecciones, tablero y materiales según los pliegos RIC, y te digo qué datos faltan.</p>
+      <div class="actions ej3"><button type="button" data-ej="casa">Ejemplo casa</button><button type="button" data-ej="local">Ejemplo local</button><button type="button" data-ej="reunion">Ejemplo restaurante</button></div>
+      <form class="calc wiz" autocomplete="off">
+        <h3>1. Tipo de instalación</h3>
+        <label class="field"><span>Tipo de consumidor</span><select data-g="tipo">${Object.entries(TIPOS_INSTALACION).map(([k, v]) => `<option value="${k}" ${s.tipo === k ? 'selected' : ''}>${v.nombre}</option>`).join('')}</select>
+          ${TIPOS_INSTALACION[s.tipo].reunion ? '<small class="warn-s">Se considera lugar de reunión de personas: materiales libres de halógenos (RIC N°04, 5.5).</small>' : ''}</label>
+        <label class="field"><span>Empalme</span><div class="seg">${[['mono', 'Monofásico 220 V'], ['tri', 'Trifásico 380 V']].map(([k, l]) => `<button type="button" data-seg="sistema" data-val="${k}" class="${s.sistema === k ? 'on' : ''}">${l}</button>`).join('')}</div></label>
+        <div class="field"><span>¿Cómo irán las canalizaciones? (marca todas las que apliquen)</span>
+          ${Object.entries(CANALIZACIONES).map(([k, l]) => `<label class="chk"><input type="checkbox" data-canal="${k}" ${s.canalizaciones.includes(k) ? 'checked' : ''}> ${l}</label>`).join('')}
+          <label class="chk"><input type="checkbox" data-g="costero" ${s.costero ? 'checked' : ''}> Zona costera o ambiente corrosivo</label></div>
+        <h3>2. Alimentador y distancias</h3>
+        <div class="g2">
+          <label class="field"><span>Largo empalme → tablero (m)</span><input data-g="largoAlimentador" inputmode="decimal" value="${esc(s.largoAlimentador)}"></label>
+          <label class="field"><span>Largo típico de un circuito (m)</span><input data-g="largoCircuito" inputmode="decimal" value="${esc(s.largoCircuito)}" placeholder="15"></label>
+          <label class="field"><span>Canalización del alimentador</span><select data-g="canalAlimentador">${Object.entries(CANALIZACIONES).map(([k, l]) => `<option value="${k}" ${s.canalAlimentador === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label class="field"><span>Temperatura ambiente (°C)</span><input data-g="temp" inputmode="decimal" value="${esc(s.temp)}"></label>
+        </div>
+        <h3>3. Recintos</h3>
+        ${recHTML}
+        <button type="button" class="add" data-add="rec">+ Agregar recinto</button>
+        <h3>4. Equipos y artefactos fijos</h3>
+        <p class="note">Horno, cocina eléctrica, calefón, termo, aire acondicionado, bombas, etc. Desde 1.500 W llevan circuito exclusivo.</p>
+        ${eqHTML}
+        <button type="button" class="add" data-add="eq">+ Agregar equipo</button>
+        <div class="actions"><button type="button" id="calcular">Calcular proyecto</button><button type="button" id="limpiar" class="ghost">Empezar de nuevo</button></div>
+      </form>
+      <section id="wres"></section>`;
+    bind();
+  };
+
+  const recalc = () => {
+    const out = document.getElementById('wres');
+    if (!out) return;
+    const p = {
+      tipo: s.tipo, sistema: s.sistema, canalizaciones: s.canalizaciones.length ? s.canalizaciones : ['embutido'], canalAlimentador: s.canalAlimentador,
+      costero: s.costero, largoAlimentador: num(s.largoAlimentador), largoCircuito: num(s.largoCircuito), temp: num(s.temp) || 30,
+      recintos: s.recintos.map((r) => ({ tipo: r.tipo, nombre: r.nombre, area: num(r.area), centros: num(r.centros), wCentro: num(r.wCentro), enchufes: num(r.enchufes), wEnchufe: num(r.wEnchufe) })),
+      equipos: s.equipos.map((e) => ({ nombre: e.nombre, W: num(e.W), motor: !!e.motor })),
+    };
+    try { out.innerHTML = resultado(calcularInstalacion(p), p, s._ej); } catch (err) { console.error(err); out.innerHTML = '<p class="warn">Revisa los datos ingresados.</p>'; }
+    out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  function bind() {
+    const form = app.querySelector('form');
+    form.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.type === 'checkbox' || t.tagName === 'SELECT') return;
+      const rec = t.closest('[data-i]'); const eq = t.closest('[data-e]');
+      if (t.dataset.g) s[t.dataset.g] = t.value;
+      else if (rec) s.recintos[rec.dataset.i][t.dataset.k] = t.value;
+      else if (eq) s.equipos[eq.dataset.e][t.dataset.k] = t.value;
+      s._ej = null; save();
+      if (rec && t.dataset.k === 'area') {
+        const min = minimosRecinto(s.tipo, { tipo: s.recintos[rec.dataset.i].tipo, area: num(t.value) });
+        rec.querySelector('[data-k=centros]').placeholder = `mín. ${min.centros}`;
+        rec.querySelector('[data-k=enchufes]').placeholder = `mín. ${min.enchufes}`;
+        rec.querySelector('.min').textContent = `Mínimo RIC: ${min.centros} centros y ${min.enchufes} enchufes${min.ref ? ` (${min.ref})` : ''}. Si dejas en blanco se usa el mínimo.`;
+      }
+    });
+    form.addEventListener('change', (e) => {
+      const t = e.target;
+      const rec = t.closest('[data-i]'); const eq = t.closest('[data-e]');
+      if (t.dataset.canal) {
+        s.canalizaciones = t.checked ? [...new Set([...s.canalizaciones, t.dataset.canal])] : s.canalizaciones.filter((x) => x !== t.dataset.canal);
+      } else if (t.dataset.g) s[t.dataset.g] = t.type === 'checkbox' ? t.checked : t.value;
+      else if (rec) s.recintos[rec.dataset.i][t.dataset.k] = t.value;
+      else if (eq) s.equipos[eq.dataset.e][t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value;
+      else return;
+      s._ej = null; save();
+      if (t.tagName === 'SELECT' || t.dataset.canal) keepScroll(render);
+    });
+    form.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.seg) { s[b.dataset.seg] = b.dataset.val; save(); keepScroll(render); }
+      if (b.dataset.add === 'rec') { s.recintos.push({ tipo: 'dormitorio' }); save(); keepScroll(render); }
+      if (b.dataset.add === 'eq') { s.equipos.push({ nombre: '', W: '' }); save(); keepScroll(render); }
+      if (b.dataset.del === 'rec') { s.recintos.splice(b.closest('[data-i]').dataset.i, 1); save(); keepScroll(render); }
+      if (b.dataset.del === 'eq') { s.equipos.splice(b.closest('[data-e]').dataset.e, 1); save(); keepScroll(render); }
+    });
+    app.querySelectorAll('[data-ej]').forEach((b) => { b.onclick = () => { state.instalacion = structuredClone(EJEMPLOS[b.dataset.ej].datos); state.instalacion._ej = b.dataset.ej; save(); vistaAsistente(app, state, save, setTitle); setTimeout(() => document.getElementById('calcular').click(), 0); }; });
+    document.getElementById('calcular').onclick = recalc;
+    document.getElementById('limpiar').onclick = () => { state.instalacion = VACIO(); save(); vistaAsistente(app, state, save, setTitle); };
+  }
+
+  function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
+  render();
+}
+
+function resultado(r, p, ej) {
+  const tri = p.sistema === 'tri';
+  const ok = (b) => `<span class="badge ${b ? 'ok' : 'bad'}">${b ? 'Cumple' : 'Bajo el mínimo'}</span>`;
+  const al = r.alimentador;
+  const curvaGeneral = 'C o D';
+  return `
+  <div class="result">
+    ${ej ? `<p class="example">💡 Ejemplo: ${EJEMPLOS[ej].txt}</p>` : ''}
+    <h3>Resumen</h3>
+    <div class="big">${fmt(r.kWdem)} kW de demanda</div>
+    <table class="kv">
+      <tr><td>Iluminación instalada</td><td>${fmt(r.Pluz, 0)} W</td></tr>
+      <tr><td>Enchufes</td><td>${fmt(r.Penchufes, 0)} W</td></tr>
+      <tr><td>Equipos</td><td>${fmt(r.Pequipos, 0)} W</td></tr>
+      <tr><td>Potencia instalada total</td><td>${fmt(r.Ptotal / 1000)} kW</td></tr>
+      <tr><td>Factor de demanda (tabla 3.1, ${r.tipoInfo.nombre.split(' (')[0]})</td><td>${fmt(r.demanda.factorGlobal, 3)}</td></tr>
+      <tr><td>Corriente de demanda</td><td>${fmt(r.Idis, 1)} A${tri ? ' (fase más cargada)' : ''}</td></tr>
+      <tr><td>Protección general</td><td>${r.InGeneral ?? '–'} A, ${r.tablero.general.polos} polos</td></tr>
+    </table>
+    <p class="ref">📘 RIC N°03 tabla 3.1: el factor se aplica a iluminación y enchufes; los equipos se suman al 100%.</p>
+  </div>
+
+  ${r.faltantes.length ? `<div class="result falt"><h3>Datos que faltan</h3><ul>${r.faltantes.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
+
+  <div class="result">
+    <h3>Recintos y mínimos RIC</h3>
+    <table class="grid"><tr><th>Recinto</th><th>Centros</th><th>Enchufes</th><th></th></tr>
+    ${r.recintos.map((x) => `<tr><td>${esc(x.nombre)}${x.area ? ` · ${fmt(x.area)} m²` : ''}</td><td>${x.nC} × ${fmt(x.wC, 0)} W<br><small>mín. ${x.min.centros}</small></td><td>${x.nE} × ${fmt(x.wE, 0)} W<br><small>mín. ${x.min.enchufes}</small></td><td>${ok(!x.bajoMin.length)}</td></tr>`).join('')}
+    </table>
+  </div>
+
+  <div class="result">
+    <h3>Circuitos propuestos</h3>
+    ${r.circuitos.map((c) => `<div class="circ">
+      <div class="circ-h"><b>${c.id}</b> ${c.tipo}${c.fase ? ` · ${c.fase}` : ''}</div>
+      <div class="circ-b">${c.partes.map((x) => `${esc(x.nombre)}${x.n > 1 ? ` (${x.n})` : ''}`).join(', ')}</div>
+      <div class="chips"><span>${esc(c.conductor)}</span>${c.ducto ? `<span>Ducto Ø ${c.ducto.d} mm</span>` : ''}<span>${fmt(c.W, 0)} W</span><span>Ib ${fmt(c.Ib, 1)} A</span><span>${c.In} A curva ${c.curva}</span><span>${sec(c.S)}</span><span class="${c.caida > 5 - 3 ? 'bad-t' : ''}">ΔV ${fmt(c.caida)} %</span></div>
+    </div>`).join('')}
+    <p class="note">Cada circuito lleva fase, neutro y tierra en su propio ducto (tabla 4.17 o 4.19). Si juntas varios circuitos en un mismo ducto, usa la calculadora de llenado de ducto y aplica el factor fn de la tabla 4.6 cuando haya más de 3 conductores activos. Iluminación en 10 A con 1,5 mm² y enchufes en 16 A con 2,5 mm² (RIC N°04, 5.4). Se carga cada circuito hasta el 90% de su capacidad (RIC N°10, 5.1.4.4). La caída de los circuitos se limita a ${fmt(5 - 3)}% para que, sumada al 3% del alimentador, no pase del 5%.</p>
+    ${r.fases ? `<p>Reparto por fase: L1 ${fmt(r.fases.L1, 0)} W · L2 ${fmt(r.fases.L2, 0)} W · L3 ${fmt(r.fases.L3, 0)} W</p>` : ''}
+  </div>
+
+  <div class="result">
+    <h3>Tablero de ejemplo</h3>
+    <ul class="tab">
+      <li><b>Protección general</b>: termomagnético ${r.tablero.general.polos}P ${r.InGeneral ?? '–'} A curva ${curvaGeneral}, corte omnipolar.</li>
+      ${r.diferenciales.map((d, i) => `<li><b>Diferencial ${i + 1}</b>: ${d.polos}P ${d.In} A, 30 mA
+        <ul>${d.circuitos.map((c) => `<li>${c.id}: termomagnético 1P ${c.In} A curva ${c.curva} → ${c.tipo.toLowerCase()}, ${sec(c.S)}</li>`).join('')}</ul></li>`).join('')}
+      <li>Barra de neutro y barra de tierra de protección.</li>
+      <li><b>Gabinete</b>: ${r.tablero.modulos} módulos usados + 25% de reserva = ${r.tablero.modulosConReserva} → gabinete de ${r.tablero.gabinete} módulos.</li>
+    </ul>
+    <p class="note">Máximo 3 circuitos por diferencial, y el diferencial debe ser mayor o igual a la protección de arriba o a la suma de los automáticos que alimenta. La curva de la general se define con el estudio de selectividad (RIC N°10 indica D o K como referencia).</p>
+    <p class="ref">📘 RIC N°10, 5.1.3.5 a 5.1.3.7 y 5.1.4.2. RIC N°02, 6.1.16.3 (reserva de 25%).</p>
+  </div>
+
+  <div class="result">
+    <h3>Alimentador</h3>
+    ${al && al.S ? `<div class="big">${sec(al.Smm)}</div>
+      <table class="kv"><tr><td>Conductor sugerido</td><td>${esc(al.conductor)}</td></tr>
+      <tr><td>Ducto</td><td>${al.ducto ? `Ø ${al.ducto.d} mm (${al.ducto.n} conductores, ${al.ducto.metodo})` : '–'}</td></tr>
+      <tr><td>Canalización</td><td>${CANALIZACIONES[p.canalAlimentador]}</td></tr>
+      <tr><td>Fases</td><td>${tri ? '3 fases + neutro' : 'fase + neutro'} de ${sec(al.Smm)}</td></tr>
+      <tr><td>Conductor de protección</td><td>${sec(al.SpeMm)}</td></tr>
+      <tr><td>Capacidad corregida</td><td>${fmt(al.cap.Ic, 0)} A ≥ ${r.InGeneral} A</td></tr>
+      <tr><td>Caída de tensión</td><td>${fmt(al.caidaMm)} % (máx. 3%)</td></tr></table>
+      <p class="ref">📘 RIC N°03 5.1.2 y 5.1.3, RIC N°04 tablas 4.2, 4.4 (90 °C), 4.19 y 4.21, RIC N°06 anexo 6.7.</p>`
+    : '<p class="placeholder">Indica el largo del alimentador para dimensionarlo.</p>'}
+  </div>
+
+  <div class="result">
+    <h3>Materiales</h3>
+    <h4>Conductores</h4>
+    <table class="kv">${r.materiales.conductores.map((c) => `<tr><td>${c.uso}</td><td>${c.tipo}</td></tr>`).join('')}</table>
+    ${r.materiales.canal.map((c) => `<h4>${c.titulo}</h4><ul>${c.items.map((x) => `<li>${x}</li>`).join('')}</ul>`).join('')}
+    ${r.materiales.generales.length ? `<h4>Condiciones especiales</h4><ul>${r.materiales.generales.map((x) => `<li>${x}</li>`).join('')}</ul>` : ''}
+  </div>
+
+  ${r.avisos.length ? `<div class="result"><h3>Supuestos y recordatorios</h3><ul class="small">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
+  <p class="disclaimer">Propuesta preliminar para orientar el proyecto. Debe revisarla y firmarla un instalador eléctrico autorizado, con los cálculos y planos que exige el RIC N°18.</p>`;
+}

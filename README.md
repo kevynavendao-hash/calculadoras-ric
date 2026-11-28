@@ -2,6 +2,11 @@
 
 App web instalable (PWA) con cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC (Chile). Funciona sin internet una vez abierta.
 
+## Asistente "Nueva instalación"
+
+Pregunta tipo de consumidor, empalme, canalizaciones (embutida, a la vista, intemperie, subterránea), recintos con centros y enchufes, y equipos. Entrega:
+mínimos por recinto (RIC N°10), demanda (RIC N°03), circuitos con protección, curva, sección, conductor, ducto y caída de tensión, tablero de ejemplo con diferenciales y reserva de 25% (RIC N°02 y N°10), alimentador, materiales por tipo de canalización (RIC N°04) y datos faltantes.
+
 ## Calculadoras
 
 | Calculadora | Fuente |
@@ -15,7 +20,7 @@ App web instalable (PWA) con cálculos para instalaciones de consumo según los 
 | Diferencial y tierra TT | RIC N°05 5.8, 8.7, tabla 5.1 |
 | Puesta a tierra (Wenner, Schlumberger, electrodos) | RIC N°06 tablas 6.2 a 6.4, 6.1, 6.2, 7.3, anexo 6.6 |
 | Motores | RIC N°07 5.4.11, 5.5, tabla 7.1, 5.6.1.2 |
-| Llenado de ducto | RIC N°04 tabla 4.21 |
+| Ducto y llenado | RIC N°04 tablas 4.17, 4.19 y 4.21 |
 | Resistencia de aislamiento | RIC N°19 tabla 19.1 |
 
 ## Uso local
@@ -36,5 +41,6 @@ npm test
 
 - `data.js`: tablas de los pliegos.
 - `calc.js`: funciones de cálculo puras.
+- `instalacion.js`, `asistente.js`: asistente de nueva instalación.
 - `app.js`: interfaz.
 - `sw.js`, `manifest.webmanifest`: funcionamiento sin conexión e instalación.

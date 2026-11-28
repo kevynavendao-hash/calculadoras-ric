@@ -42,3 +42,24 @@ table{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:14.5px}
 .example{background:#f2a90022;border-left:4px solid var(--acc);padding:8px 10px;border-radius:6px;font-size:14px;margin:0 0 10px}
 h4{margin:14px 0 4px;font-size:14px}
 details summary{cursor:pointer;color:var(--pri);font-size:14px;margin-top:8px}
+.hero{display:flex;gap:12px;align-items:center;padding:16px;margin-bottom:12px;border-radius:var(--r);background:#0f3d5e;color:#fff;text-decoration:none}
+.hero .ic{font-size:34px}.hero b{display:block;font-size:17px}.hero small{display:block;opacity:.85;font-size:13px;margin-top:2px}
+.wiz h3{margin:18px 0 8px;font-size:16px;color:var(--pri)}.wiz h3:first-child{margin-top:0}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.g2 label span{display:block;font-size:13px;font-weight:600;margin-bottom:3px}
+.g2 input,.g2 select{font-size:16px;padding:9px 10px}
+.rec{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:var(--bg)}
+.rec input,.rec select{background:var(--card)}
+.rec-h{display:flex;gap:8px;align-items:center;margin-bottom:8px}.rec-h select{flex:1}
+.del{border:0;background:transparent;color:var(--bad);font-size:18px;padding:6px 10px;cursor:pointer}
+.add{width:100%;padding:11px;border-radius:10px;border:1px dashed var(--pri);background:transparent;color:var(--pri);font:inherit;font-weight:600;cursor:pointer;margin-bottom:6px}
+.min{display:block;color:var(--mute);font-size:12px;margin-top:6px}.warn-s{color:#a15c00}
+.chk{display:flex;gap:8px;align-items:center;font-size:15px;margin:6px 0}.chk input{width:20px;height:20px}
+.ej3 button{font-size:13px;padding:10px 6px}
+.result h3{margin:0 0 8px;font-size:16px}
+.falt{border-color:var(--acc);background:#f2a90014}
+.circ{border-bottom:1px solid var(--line);padding:8px 0}.circ-h{font-size:14.5px}.circ-b{color:var(--mute);font-size:13px;margin:2px 0 6px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}.chips span{font-size:12.5px;background:var(--bg);border:1px solid var(--line);border-radius:99px;padding:3px 8px}
+.chips .bad-t{border-color:var(--bad);color:var(--bad)}
+ul.tab,ul.small{padding-left:18px;font-size:14px}ul.tab li{margin:4px 0}
+.result ul{padding-left:18px;font-size:14px}.result li{margin:3px 0}

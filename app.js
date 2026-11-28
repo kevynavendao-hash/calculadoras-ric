@@ -1,5 +1,6 @@
 import * as C from './calc.js';
 import * as D from './data.js';
+import { vistaAsistente } from './asistente.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -280,15 +281,35 @@ const CALCS = [
     },
   },
   {
-    id: 'ducto', icon: '🚇', titulo: 'Llenado de ducto', sub: 'RIC N°04 · Tabla 4.21',
+    id: 'ducto', icon: '🚇', titulo: 'Ducto y llenado', sub: 'RIC N°04 · Tablas 4.17 a 4.21',
     fields: [
-      { id: 'dDucto', label: 'Diámetro interior del ducto (mm)' },
-      { id: 'c1', label: 'Cantidad de conductores tipo 1' }, { id: 'd1', label: 'Diámetro exterior tipo 1 (mm)', hint: 'Con aislación. Ver ficha del fabricante o tablas 4.17 a 4.20.' },
-      { id: 'c2', label: 'Cantidad de conductores tipo 2, opcional' }, { id: 'd2', label: 'Diámetro exterior tipo 2 (mm)' },
+      { id: 'modo', label: 'Calcular', type: 'seg', options: [['tabla', 'Diámetro de ducto'], ['manual', 'Verificar llenado']], def: 'tabla' },
+      { id: 'familia', label: 'Tipo de cable', type: 'select', options: [['dom', 'H07V / H07Z1 (domiciliario, tabla 4.17)'], ['fuerza', 'RV-K / RZ1-K (fuerza, tabla 4.19)']], def: 'dom', show: (v) => v.modo === 'tabla' },
+      { id: 'S1', label: 'Sección de los conductores (mm²)', type: 'select', options: Object.keys(D.DUCTOS.dom.filas).map((k) => [k, `${k.replace('.', ',')} mm²`]), def: '2.5', show: (v) => v.modo === 'tabla' },
+      { id: 'n1', label: 'Cantidad de conductores (incluye neutro y tierra)', def: '3', show: (v) => v.modo === 'tabla' },
+      { id: 'S2', label: 'Otra sección, opcional (mm²)', type: 'select', options: [['', 'Ninguna'], ...Object.keys(D.DUCTOS.dom.filas).map((k) => [k, `${k.replace('.', ',')} mm²`])], def: '', show: (v) => v.modo === 'tabla' },
+      { id: 'n2', label: 'Cantidad de esa otra sección', show: (v) => v.modo === 'tabla' && v.S2 },
+      { id: 'sub', label: 'Va enterrado', type: 'seg', options: [['no', 'No'], ['si', 'Sí']], def: 'no', show: (v) => v.modo === 'tabla' },
+      { id: 'dDucto', label: 'Diámetro interior del ducto (mm)', show: (v) => v.modo === 'manual' },
+      { id: 'c1', label: 'Cantidad de conductores tipo 1', show: (v) => v.modo === 'manual' }, { id: 'd1', label: 'Diámetro exterior tipo 1 (mm)', hint: 'Con aislación. Ver ficha del fabricante o tablas 4.17 a 4.20.', show: (v) => v.modo === 'manual' },
+      { id: 'c2', label: 'Cantidad de conductores tipo 2, opcional', show: (v) => v.modo === 'manual' }, { id: 'd2', label: 'Diámetro exterior tipo 2 (mm)', show: (v) => v.modo === 'manual' },
     ],
-    ejemplo: { dDucto: '16,4', c1: '3', d1: '3,6', c2: '1', d2: '3,6' },
-    ejemploTxt: 'Tubo de 20 mm (interior aprox. 16,4 mm) con fase, neutro, retorno y tierra en 1,5 mm².',
+    ejemplo: { modo: 'tabla', familia: 'dom', S1: '2.5', n1: '6', S2: '1.5', n2: '3', sub: 'no' },
+    ejemploTxt: 'Dos circuitos de enchufes (F, N, T en 2,5 mm²) y uno de iluminación (1,5 mm²) en el mismo tubo.',
     calc(v) {
+      if (v.modo === 'tabla') {
+        if (!v.S1 || !v.n1) return null;
+        const cables = [{ familia: v.familia, S: v.S1, n: v.n1 }];
+        if (v.S2 && v.n2) cables.push({ familia: v.familia, S: v.S2, n: v.n2 });
+        const r = C.dimensionarDucto(cables, { subterraneo: v.sub === 'si' });
+        if (!r || r.d == null) return '<p class="warn">Supera el ducto más grande de la tabla. Divide en más ductos o usa bandeja.</p>';
+        const activos = cables.reduce((a, c) => a + c.n, 0);
+        return `<div class="big">Ducto Ø ${r.d} mm</div>
+          <table class="kv"><tr><td>Conductores</td><td>${r.n}</td></tr><tr><td>Criterio</td><td>${r.metodo}</td></tr>
+          ${v.sub === 'si' ? '<tr><td>Subterráneo</td><td>Ø mínimo 25 mm</td></tr>' : ''}</table>
+          <p class="note">Diámetro nominal del ducto. ${activos > 3 ? 'Con más de 3 conductores activos en el mismo ducto aplica el factor fn de la tabla 4.6 (0,8 de 4 a 6 conductores) a la capacidad de cada conductor. El neutro de un circuito trifásico y la tierra no se cuentan como activos.' : ''}</p>
+          ${ref(`RIC N°04, tabla ${D.DUCTOS[v.familia].tabla} (cables ${D.DUCTOS[v.familia].cables}), tabla 4.21 y punto 7.9.7.1.`)}`;
+      }
       if (!v.dDucto || !v.c1 || !v.d1) return null;
       const cond = [{ cantidad: v.c1, diametro: v.d1 }];
       if (v.c2 && v.d2) cond.push({ cantidad: v.c2, diametro: v.d2 });
@@ -332,6 +353,7 @@ function home() {
   $('#title').textContent = 'Calculadoras RIC';
   $('#back').hidden = true;
   app.innerHTML = `<p class="intro">Cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC.</p>
+    <a class="hero" href="#/instalacion"><span class="ic">🏗️</span><span><b>Nueva instalación</b><small>Responde unas preguntas y obtén circuitos, protecciones, tablero, conductores, ductos y materiales según RIC.</small></span></a>
     <div class="tiles">${CALCS.map((c) => `<a class="tile" href="#/${c.id}"><span class="ic">${c.icon}</span><b>${c.titulo}</b><small>${c.sub}</small></a>`).join('')}</div>
     <p class="disclaimer">Herramienta de apoyo. Los resultados no reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>`;
 }
@@ -369,6 +391,7 @@ function values(calc) {
 function ensureDefaults(calc) {
   state[calc.id] ??= Object.fromEntries(calc.fields.filter((f) => f.def != null).map((f) => [f.id, f.def]));
   const s = state[calc.id];
+  for (const f of calc.fields) if (f.def != null && s[f.id] === undefined) s[f.id] = f.def;
   // Método válido para el tipo de cable
   if (calc.id === 'conductor' && !(s.metodo in D.AMPACIDAD[s.tipo])) s.metodo = 'B1';
 }
@@ -419,7 +442,8 @@ function compute(calc) {
 function route() {
   const id = location.hash.replace(/^#\/?/, '');
   const calc = CALCS.find((c) => c.id === id);
-  calc ? view(calc) : home();
+  if (id === 'instalacion') { $('#back').hidden = false; vistaAsistente(app, state, save, (t) => { $('#title').textContent = t; }); }
+  else calc ? view(calc) : home();
   window.scrollTo(0, 0);
 }
 
