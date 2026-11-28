@@ -1,0 +1,40 @@
+# Calculadoras RIC
+
+App web instalable (PWA) con cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC (Chile). Funciona sin internet una vez abierta.
+
+## Calculadoras
+
+| Calculadora | Fuente |
+|---|---|
+| Corriente y potencia (mono/trifásico) | Fórmulas generales |
+| Ley de Ohm | Fórmulas generales |
+| Caída de tensión (3% y 5%) | RIC N°03, 5.1.3 |
+| Sección de conductor (capacidad + caída + mínimos + conductor de protección) | RIC N°04 tablas 4.4, 4.6, 4.7; RIC N°03 5.1.2; RIC N°06 anexo 6.7 |
+| Demanda de alimentadores | RIC N°03 tablas 3.1 y 3.2 |
+| Protecciones y curvas | RIC N°10 5.1.3 y 5.1.4; curvas IEC 60898-1 |
+| Diferencial y tierra TT | RIC N°05 5.8, 8.7, tabla 5.1 |
+| Puesta a tierra (Wenner, Schlumberger, electrodos) | RIC N°06 tablas 6.2 a 6.4, 6.1, 6.2, 7.3, anexo 6.6 |
+| Motores | RIC N°07 5.4.11, 5.5, tabla 7.1, 5.6.1.2 |
+| Llenado de ducto | RIC N°04 tabla 4.21 |
+| Resistencia de aislamiento | RIC N°19 tabla 19.1 |
+
+## Uso local
+
+```
+python3 -m http.server 8000
+```
+
+Abrir http://localhost:8000. Para instalar en el celular se debe servir por HTTPS (por ejemplo GitHub Pages) y usar "Agregar a pantalla de inicio".
+
+## Pruebas
+
+```
+npm test
+```
+
+## Archivos
+
+- `data.js`: tablas de los pliegos.
+- `calc.js`: funciones de cálculo puras.
+- `app.js`: interfaz.
+- `sw.js`, `manifest.webmanifest`: funcionamiento sin conexión e instalación.

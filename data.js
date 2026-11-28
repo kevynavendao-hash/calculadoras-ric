@@ -1,0 +1,149 @@
+// Tablas extraídas de los Pliegos Técnicos Normativos RIC (SEC, Chile).
+// Cada tabla indica su fuente. Verificar siempre contra el pliego vigente.
+
+export const SECCIONES = [1.5, 2.08, 2.5, 3.31, 4, 5.26, 6, 8.37, 10, 13.3, 16, 21.1, 25, 26.7, 33.6, 35, 42.4, 50, 53.5, 67.4, 70, 85, 95, 107.2, 120, 126.7, 150, 152, 177.3, 185, 202.7, 240, 253.3, 300];
+
+export const AWG = { 2.08: '14', 3.31: '12', 5.26: '10', 8.37: '8', 13.3: '6', 21.1: '4', 26.7: '3', 33.6: '2', 42.4: '1', 53.5: '1/0', 67.4: '2/0', 85: '3/0', 107.2: '4/0', 126.7: '250', 152: '300', 177.3: '350', 202.7: '400', 253.3: '500' };
+
+// RIC N°04, Tabla N°4.4 (capacidad de transporte, A). null = no aplica.
+const T70 = {
+  A1: [14,16,18,21,24,28,31,38,42,50,56,66,73,76,87,89,100,108,116,133,136,153,164,176,188,195,216,217,239,245,259,286,296,328],
+  B1: [16,19,21,25,28,34,36,45,50,60,68,80,89,93,108,110,125,134,144,167,171,193,207,223,239,248,262,264,289,296,315,346,356,394],
+  E:  [19,22,24,30,31,38,43,53,60,71,80,91,101,106,122,126,142,153,165,191,196,222,238,257,276,286,319,321,355,364,386,430,446,497],
+};
+const T90 = {
+  A1: [17,21,23,28,31,37,40,49,54,65,73,86,95,99,114,117,132,141,152,175,179,201,216,232,249,257,285,287,316,324,342,380,392,435],
+  A2: [17,20,22,26,30,35,38,46,51,61,68,80,89,92,106,109,122,130,140,161,164,185,197,212,227,234,259,261,287,295,312,346,357,396],
+  B1: [18,24,24,31,37,39,48,59,66,79,88,105,117,122,141,144,163,175,188,217,222,251,269,290,312,322,342,344,374,384,405,450,464,514],
+  B2: [19,24,24,31,35,38,44,54,60,72,80,95,105,109,125,128,144,154,165,190,194,218,233,251,268,277,300,302,331,340,358,398,410,455],
+  D1: [19,30,33,38,42,48,52,63,68,80,89,103,113,117,132,136,150,159,170,192,197,218,232,248,263,270,296,299,325,332,349,382,393,431],
+  D2: [23,31,38,39,59,69,74,89,98,114,126,147,161,167,189,194,216,230,245,278,282,315,339,362,386,396,431,437,474,486,510,563,576,629],
+  E:  [19,28,32,38,42,50,54,67,75,89,100,114,127,133,154,158,178,192,207,240,246,278,298,322,346,358,399,402,444,456,483,538,557,621],
+  F:  [null,null,null,null,42,50,55,68,77,93,105,126,141,147,172,176,200,216,234,273,279,318,342,371,400,415,464,468,518,533,567,634,657,736],
+};
+export const AMPACIDAD = { 70: T70, 90: T90 };
+
+export const METODOS = {
+  A1: 'A1: hasta 3 monopolares en ducto embutido en pared',
+  A2: 'A2: multiconductor en ducto embutido en pared',
+  B1: 'B1: hasta 3 monopolares en ducto o bandeja adosada a pared',
+  B2: 'B2: multiconductor en ducto o bandeja adosada a pared',
+  D1: 'D1: en ductos enterrados (suelo 20 °C)',
+  D2: 'D2: directamente enterrados (suelo 20 °C)',
+  E: 'E: multiconductor al aire, escalerilla o bandeja perforada',
+  F: 'F: monoconductores en contacto, disposición plana, al aire',
+};
+
+export const TIPOS_CABLE = {
+  70: 'Servicio 70 °C (H07V, H07Z1, THWN, NYIFY, acometida)',
+  90: 'Servicio 90 °C (THHN, RV, RV-K, RZ1, RZ1-K)',
+};
+
+// RIC N°04, Tabla N°4.6: fn por cantidad de conductores activos en ducto
+export function factorFn(n) {
+  if (n <= 3) return 1;
+  if (n <= 6) return 0.8;
+  if (n <= 24) return 0.7;
+  if (n <= 42) return 0.6;
+  return 0.5;
+}
+
+// RIC N°04, Tabla N°4.7: ft por temperatura ambiente (o del suelo en D1/D2)
+const FT_RANGOS = [[5,10],[11,15],[16,20],[21,25],[26,30],[31,35],[36,40],[41,45],[46,50],[51,55],[56,60]];
+const FT = {
+  t70: [1.22,1.17,1.12,1.06,1.00,0.94,0.87,0.79,0.71,0.61,0.50],
+  t90: [1.15,1.12,1.08,1.04,1.00,0.96,0.91,0.87,0.82,0.76,0.71],
+  t90D:[1.07,1.04,1.00,0.96,0.93,0.89,0.85,0.80,0.76,0.71,0.65],
+};
+export function factorFt(temp, tipo, metodo) {
+  const col = tipo == 70 ? FT.t70 : (metodo === 'D1' || metodo === 'D2') ? FT.t90D : FT.t90;
+  const t = Math.round(temp);
+  if (t < 5 || t > 60) return null;
+  const i = FT_RANGOS.findIndex(([a, b]) => t >= a && t <= b);
+  return col[i];
+}
+
+// RIC N°03, Tabla N°3.1: factores de demanda para alimentadores de alumbrado
+// Cada tramo: [hasta kW acumulado, factor]
+export const DEMANDA = {
+  casa: { nombre: 'Casa habitación', tramos: [[3, 1], [120, 0.35], [Infinity, 0.25]] },
+  hospital: { nombre: 'Hospitales', tramos: [[50, 0.4], [Infinity, 0.2]] },
+  hotel: { nombre: 'Hoteles y moteles', tramos: [[20, 0.5], [100, 0.4], [Infinity, 0.3]] },
+  bodega: { nombre: 'Bodegas', tramos: [[12.5, 1], [Infinity, 0.5]] },
+  comunes: { nombre: 'Servicios comunes', tramos: [[Infinity, 1]] },
+  comercio: { nombre: 'Locales comerciales y oficinas', tramos: [[50, 1], [Infinity, 0.8]] },
+  otro: { nombre: 'Todo otro tipo', tramos: [[Infinity, 1]] },
+};
+
+// RIC N°03, Tabla N°3.2: factor de simultaneidad para conjuntos de viviendas
+const FS = [1, 1, 1, 0.95, 0.92, 0.90, 0.89, 0.88, 0.87, 0.85, 0.84, 0.83, 0.82, 0.81, 0.79, 0.78, 0.77, 0.76, 0.75, 0.74, 0.73];
+export function factorSimultaneidad(n) {
+  if (n < 1) return null;
+  if (n <= 21) return FS[n - 1];
+  return (15.3 + (n - 21) * 0.5) / n;
+}
+
+// Corrientes nominales comerciales de interruptores automáticos (A)
+export const PROTECCIONES = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250];
+
+// Curvas de disparo magnético (IEC 60898-1), en múltiplos de In.
+// RIC N°10, 5.1.4.2: referencia B iluminación, C enchufes, D/K generales, Z electrónica, MA motores.
+export const CURVAS = {
+  B: { min: 3, max: 5, uso: 'Circuitos de iluminación' },
+  C: { min: 5, max: 10, uso: 'Circuitos de enchufes' },
+  D: { min: 10, max: 20, uso: 'Protecciones generales, cargas con alta corriente de partida' },
+  K: { min: 8, max: 14, uso: 'Protecciones generales, motores y transformadores' },
+  Z: { min: 2, max: 3, uso: 'Circuitos electrónicos' },
+  MA: { min: 12, max: 14, uso: 'Guardamotores (solo protección magnética)' },
+};
+
+// RIC N°05, Tabla 5.1: tiempos máximos de interrupción (s)
+export const TIEMPOS_DESCONEXION = [
+  { u0: '220 V', ca: 0.4, cc: 5 },
+  { u0: '380 V', ca: 0.2, cc: 0.4 },
+  { u0: '> 380 V', ca: 0.1, cc: 0.1 },
+];
+
+// RIC N°06, Tabla N°6.2 (orientativa) y N°6.3 (valores medios), en Ohm·m
+export const RESISTIVIDAD_SUELOS = [
+  ['Terrenos pantanosos', 'algunas unidades a 30'],
+  ['Limo', '20 a 100'],
+  ['Humus', '10 a 150'],
+  ['Turba húmeda', '5 a 100'],
+  ['Arcilla plástica', '50'],
+  ['Margas y arcillas compactas', '100 a 200'],
+  ['Margas del Jurásico', '30 a 40'],
+  ['Arenas arcillosas', '50 a 500'],
+  ['Arena silícea', '200 a 3.000'],
+  ['Suelo pedregoso cubierto de césped', '300 a 500'],
+  ['Suelo pedregoso desnudo', '1.500 a 3.000'],
+  ['Calizas blandas', '100 a 300'],
+  ['Calizas compactas', '1.000 a 5.000'],
+  ['Calizas agrietadas', '500 a 1.000'],
+  ['Pizarras', '50 a 300'],
+  ['Roca de mica y cuarzo', '800'],
+  ['Granitos y gres procedente de alteración', '1.500 a 10.000'],
+  ['Granito y gres muy alterado', '100 a 600'],
+];
+export const RESISTIVIDAD_MEDIA = [
+  { nombre: 'Terrenos cultivables y fértiles, terraplenes compactos y húmedos', rho: 50 },
+  { nombre: 'Terraplenes cultivables poco fértiles y otros terraplenes', rho: 500 },
+  { nombre: 'Suelos pedregosos desnudos, arenas secas permeables', rho: 3000 },
+];
+
+// RIC N°07, Tabla N°7.1: factores para motores de régimen no permanente
+// Columnas: 5 min, 15 min, 30-60 min, más de 60 min (null = no definido)
+export const FACTORES_MOTOR = {
+  breve: { nombre: 'Breve duración (válvulas, descenso de rodillos)', f: [1.1, 1.2, 1.5, null] },
+  intermitente: { nombre: 'Intermitente (bombas, ascensores, montacargas, máquinas herramientas)', f: [0.85, 0.85, 0.9, 1.4] },
+  periodico: { nombre: 'Periódico (rodillos, laminadores)', f: [0.85, 0.9, 0.95, 1.4] },
+  variable: { nombre: 'Variable', f: [1.1, 1.2, 1.5, 2] },
+};
+export const PERIODOS_MOTOR = ['5 minutos', '15 minutos', '30 a 60 minutos', 'Más de 60 minutos'];
+
+// RIC N°19, Tabla N°19.1: resistencia de aislamiento mínima
+export const AISLAMIENTO = [
+  { id: 'mbt', nombre: 'Muy baja tensión de seguridad (MBTS, MBTP)', ensayo: 250, min: 0.25 },
+  { id: 'bt', nombre: 'Hasta 500 V (excepto MBTS/MBTP)', ensayo: 500, min: 0.5 },
+  { id: 'mas500', nombre: 'Sobre 500 V', ensayo: 1000, min: 1.0 },
+];
