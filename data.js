@@ -173,3 +173,68 @@ export const DUCTOS = {
   },
 };
 export const DUCTOS_NOMINALES = [16, 20, 25, 32, 40, 50, 63, 75, 100, 125, 150];
+
+// RIC N°04, Tabla N°4.29: ducto nominal (mm) para canalizaciones subterráneas, cables RV-K / RZ1-K (1 a 5 conductores)
+export const DUCTOS_SUB = {
+  1.5: [25, 25, 25, 32, 32], 2.5: [25, 25, 32, 32, 40], 4: [25, 32, 40, 40, 40], 6: [32, 32, 50, 50, 50],
+  10: [40, 50, 63, 63, 63], 16: [50, 50, 63, 63, 63], 25: [63, 63, 75, 75, 75], 35: [63, 75, 75, 90, 90],
+  50: [75, 75, 90, 90, 110], 70: [90, 90, 110, 110, 110], 95: [110, 110, 110, 140, 140], 120: [140, 140, 160, 160, 160],
+  150: [160, 160, 180, 180, 180], 185: [180, 180, 180, 180, 200], 240: [225, 225, 225, 225, 250],
+};
+export const DUCTOS_SUB_NOMINALES = [25, 32, 40, 50, 63, 75, 90, 110, 140, 160, 180, 200, 225, 250];
+
+// Tipo de ducto exigido según la condición de instalación (RIC N°04)
+export const TIPO_DUCTO = {
+  embutido: {
+    nombre: 'Embutido u oculto en muros, tabiques o cielos',
+    ducto: 'Tubería rígida o curvable, metálica o no metálica (PVC conduit), de compresión media (código 3), impacto medio, -5 °C a +90 °C, IP 54 y no propagadora de la llama.',
+    items: [
+      'Cubierta por al menos 1 cm de mortero o yeso (7.16.5.3).',
+      'Tramos verticales u horizontales, a 0,30 m del cielo y 0,20 m del piso (7.16.3.3).',
+      'Cambios de dirección con curvas o con codos y "T" con tapa de registro (7.16.5.5).',
+    ],
+    ref: 'RIC N°04, tabla 4.25 y puntos 7.16.3 y 7.16.5',
+  },
+  preembutido: {
+    nombre: 'Preembutido o embebido en hormigón (losas, pilares)',
+    ducto: 'Tubería rígida o curvable de compresión fuerte (código 4), impacto medio, -5 °C a +90 °C, IP 54 y no propagadora de la llama.',
+    items: [
+      'Debe resistir el vaciado y vibrado del hormigón sin aplastarse.',
+      'Entre losa y revestimiento, recubierta por al menos 1 cm de hormigón o mortero (7.16.5.4).',
+    ],
+    ref: 'RIC N°04, tabla 4.26 y punto 7.16.5',
+  },
+  vista: {
+    nombre: 'A la vista o sobrepuesto en interior',
+    ducto: 'Preferentemente tubería rígida (PVC conduit o metálica tipo EMT o galvanizada) de compresión fuerte (código 4), impacto medio, IP 54 y no propagadora de la llama. Flexible solo en casos especiales.',
+    items: [
+      'Fijada con abrazaderas protegidas contra la corrosión (7.16.4.3).',
+      'Soportes: metálica cada 1,5 m como máximo (7.16.4.4); PVC de 16 a 25 mm cada 1,2 m y de 32 a 63 mm cada 1,5 m, y a 0,4 m de cajas y tableros (tabla 4.24).',
+      'La tubería metálica va conectada a tierra y no sirve como conductor de protección ni neutro (7.16.2.4 y 7.16.2.5).',
+      'Molduras o bandejas livianas solo en recintos secos, a 0,20 m o más del piso (7.7.5).',
+    ],
+    ref: 'RIC N°04, tablas 4.23 y 4.24 y punto 7.16.4',
+  },
+  intemperie: {
+    nombre: 'A la vista en exterior (intemperie)',
+    ducto: 'Tubería metálica galvanizada con protección a la corrosión, o tubería no metálica marcada en forma indeleble como resistente a la radiación solar. El PVC común no puede quedar expuesto al sol.',
+    items: [
+      'En ambientes húmedos, con agentes químicos o en zona costera, la tubería metálica debe tener protección alta interior y exterior (código 4) (notas de las tablas 4.23 y 4.27).',
+      'Conductores aptos para humedad y UV: THWN-2, RV-K o RZ1-K (tabla 4.2).',
+      'Cajas, enchufes, interruptores y luminarias IP44 bajo alero e IP54 expuestos a la lluvia (RIC N°10, 5.2.4).',
+      'Tubería flexible al aire solo para alimentar máquinas: máximo 4 m, desde 2 m de altura y hasta 16 mm² (7.16.6.3).',
+    ],
+    ref: 'RIC N°04, puntos 7.16.3.2 c), 7.16.6 y tablas 4.23 y 4.27',
+  },
+  subterraneo: {
+    nombre: 'Enterrado (canalización subterránea)',
+    ducto: 'Tubería para uso subterráneo (PVC, HDPE o metálica) con resistencia a la compresión de 750 N, IP 54 y no propagadora de la llama. Diámetro mínimo 25 mm.',
+    items: [
+      'Profundidad mínima hasta la parte superior del ducto: 0,45 m en veredas y jardines, y 0,80 m con tránsito vehicular, con protección mecánica (7.9.7.2).',
+      'Cama de arena y pendiente mínima de 0,25% hacia las cámaras (7.9.7.3).',
+      'Solo conductores aptos para subterráneo (RV-K, RZ1-K). No se usan H07V ni THHN (tabla 4.2).',
+      'No se permite enterrar cables directamente, salvo en industrias con personal calificado permanente (7.9.3).',
+    ],
+    ref: 'RIC N°04, tablas 4.28 y 4.29 y puntos 7.9 y 7.16.7',
+  },
+};

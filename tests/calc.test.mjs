@@ -28,3 +28,9 @@ test('motor 10 HP', () => { const In = C.corrienteMotor({ PkW: 7.46, V: 380, fp:
 test('grupo motores', () => near(C.grupoMotores([10, 20, 5]).Idis, 40));
 test('ducto', () => { const r = C.ocupacionDucto({ dDucto: 16.4, conductores: [{ cantidad: 4, diametro: 3.6 }] }); near(r.pct, 19.27); assert.ok(r.cumple); });
 test('aislamiento', () => { assert.ok(C.verificarAislamiento({ id: 'bt', MOhm: 0.8 }).cumple); assert.ok(!C.verificarAislamiento({ id: 'bt', MOhm: 0.3 }).cumple); });
+test('ducto subterráneo tabla 4.29', () => {
+  assert.equal(C.dimensionarDucto([{ familia: 'fuerza', S: 4, n: 3 }], { subterraneo: true }).d, 40);
+  assert.equal(C.dimensionarDucto([{ familia: 'dom', S: 2.5, n: 3 }], { subterraneo: true }).d, 32);
+  assert.ok(C.dimensionarDucto([{ familia: 'fuerza', S: 10, n: 4 }, { familia: 'fuerza', S: 6, n: 1 }], { subterraneo: true }).d >= 40);
+});
+test('ducto embutido tabla 4.17', () => assert.equal(C.dimensionarDucto([{ familia: 'dom', S: 2.5, n: 3 }]).d, 20));

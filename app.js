@@ -290,26 +290,33 @@ const CALCS = [
       { id: 'n1', label: 'Cantidad de conductores (incluye neutro y tierra)', def: '3', show: (v) => v.modo === 'tabla' },
       { id: 'S2', label: 'Otra sección, opcional (mm²)', type: 'select', options: [['', 'Ninguna'], ...Object.keys(D.DUCTOS.dom.filas).map((k) => [k, `${k.replace('.', ',')} mm²`])], def: '', show: (v) => v.modo === 'tabla' },
       { id: 'n2', label: 'Cantidad de esa otra sección', show: (v) => v.modo === 'tabla' && v.S2 },
-      { id: 'sub', label: 'Va enterrado', type: 'seg', options: [['no', 'No'], ['si', 'Sí']], def: 'no', show: (v) => v.modo === 'tabla' },
+      { id: 'cond', label: '¿Cómo irá el ducto?', type: 'select', options: Object.entries(D.TIPO_DUCTO).map(([k, t]) => [k, t.nombre]), def: 'embutido', show: (v) => v.modo === 'tabla' },
       { id: 'dDucto', label: 'Diámetro interior del ducto (mm)', show: (v) => v.modo === 'manual' },
       { id: 'c1', label: 'Cantidad de conductores tipo 1', show: (v) => v.modo === 'manual' }, { id: 'd1', label: 'Diámetro exterior tipo 1 (mm)', hint: 'Con aislación. Ver ficha del fabricante o tablas 4.17 a 4.20.', show: (v) => v.modo === 'manual' },
       { id: 'c2', label: 'Cantidad de conductores tipo 2, opcional', show: (v) => v.modo === 'manual' }, { id: 'd2', label: 'Diámetro exterior tipo 2 (mm)', show: (v) => v.modo === 'manual' },
     ],
-    ejemplo: { modo: 'tabla', familia: 'dom', S1: '2.5', n1: '6', S2: '1.5', n2: '3', sub: 'no' },
+    ejemplo: { modo: 'tabla', familia: 'dom', S1: '2.5', n1: '6', S2: '1.5', n2: '3', cond: 'embutido' },
     ejemploTxt: 'Dos circuitos de enchufes (F, N, T en 2,5 mm²) y uno de iluminación (1,5 mm²) en el mismo tubo.',
     calc(v) {
       if (v.modo === 'tabla') {
         if (!v.S1 || !v.n1) return null;
         const cables = [{ familia: v.familia, S: v.S1, n: v.n1 }];
         if (v.S2 && v.n2) cables.push({ familia: v.familia, S: v.S2, n: v.n2 });
-        const r = C.dimensionarDucto(cables, { subterraneo: v.sub === 'si' });
+        const sub = v.cond === 'subterraneo';
+        const r = C.dimensionarDucto(cables, { subterraneo: sub });
         if (!r || r.d == null) return '<p class="warn">Supera el ducto más grande de la tabla. Divide en más ductos o usa bandeja.</p>';
         const activos = cables.reduce((a, c) => a + c.n, 0);
+        const td = D.TIPO_DUCTO[v.cond || 'embutido'];
+        const tabla = sub ? 'tabla 4.29 (cables RV-K / RZ1-K)' : `tabla ${D.DUCTOS[v.familia].tabla} (cables ${D.DUCTOS[v.familia].cables})`;
         return `<div class="big">Ducto Ø ${r.d} mm</div>
+          ${sub && v.familia === 'dom' ? '<p class="warn">Enterrado no se pueden usar H07V, H07Z1 ni THHN. Usa RV-K o RZ1-K; el diámetro se calculó con esos cables.</p>' : ''}
           <table class="kv"><tr><td>Conductores</td><td>${r.n}</td></tr><tr><td>Criterio</td><td>${r.metodo}</td></tr>
-          ${v.sub === 'si' ? '<tr><td>Subterráneo</td><td>Ø mínimo 25 mm</td></tr>' : ''}</table>
-          <p class="note">Diámetro nominal del ducto. ${activos > 3 ? 'Con más de 3 conductores activos en el mismo ducto aplica el factor fn de la tabla 4.6 (0,8 de 4 a 6 conductores) a la capacidad de cada conductor. El neutro de un circuito trifásico y la tierra no se cuentan como activos.' : ''}</p>
-          ${ref(`RIC N°04, tabla ${D.DUCTOS[v.familia].tabla} (cables ${D.DUCTOS[v.familia].cables}), tabla 4.21 y punto 7.9.7.1.`)}`;
+          ${sub ? '<tr><td>Diámetro mínimo enterrado</td><td>25 mm</td></tr>' : ''}</table>
+          <h4>Tipo de ducto: ${td.nombre.toLowerCase()}</h4>
+          <p>${td.ducto}</p>
+          <ul>${td.items.map((x) => `<li>${x}</li>`).join('')}</ul>
+          <p class="note">Diámetro nominal del ducto. ${activos > 3 ? 'Con más de 3 conductores activos en el mismo ducto aplica el factor fn de la tabla 4.6 (0,8 de 4 a 6 conductores) a la capacidad de cada conductor. El neutro de un circuito trifásico y la tierra no se cuentan como activos. ' : ''}En lugares de reunión de personas, la tubería no metálica debe ser libre de halógenos (5.5).</p>
+          ${ref(`${td.ref}; ${tabla}.`)}`;
       }
       if (!v.dDucto || !v.c1 || !v.d1) return null;
       const cond = [{ cantidad: v.c1, diametro: v.d1 }];
