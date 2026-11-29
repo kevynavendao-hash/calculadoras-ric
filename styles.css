@@ -73,3 +73,23 @@ mark{background:#f2a90055;color:inherit;border-radius:3px;padding:0 1px}
 .diag{width:100%;height:auto;color:var(--ink);background:var(--bg);border-radius:10px;margin:6px 0}
 .guia{border-top:1px solid var(--line);margin-top:12px;padding-top:4px}
 .guia ol{padding-left:20px;font-size:14px}.guia li{margin:4px 0}
+.hero.cot-hero{background:#5b3a8c}
+.btn{display:flex;flex:1;align-items:center;justify-content:center;text-align:center;text-decoration:none;font-weight:600;font-size:14px;padding:12px;border-radius:10px;background:var(--acc);color:#14202b}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--ink)}
+.g3{display:grid;grid-template-columns:1.2fr 1fr 1.3fr;gap:8px}.g4{display:grid;grid-template-columns:.9fr .8fr 1.3fr 1.2fr;gap:6px}
+.g3 label span,.g4 label span{display:block;font-size:12px;font-weight:600;margin-bottom:3px;color:var(--mute)}
+.g3 input,.g3 select,.g4 input,.g4 select{font-size:15px;padding:8px}
+.it-tot{display:block;padding:9px 2px;font-weight:700;font-size:14px;text-align:right}
+.item{border:1px solid var(--line);border-radius:12px;padding:8px;margin-bottom:8px;background:var(--bg)}
+.item input,.item select{background:var(--card)}
+textarea{width:100%;font:inherit;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical}
+.cot{display:block;text-decoration:none;color:var(--ink)}
+.cot-h,.cot-f{display:flex;justify-content:space-between;align-items:center;gap:8px}.cot-f{margin-top:4px}
+.est{font-size:12px;font-weight:700;padding:3px 9px;border-radius:99px;background:var(--bg);border:1px solid var(--line)}
+.est-aceptada{background:var(--ok);color:#fff;border-color:var(--ok)}.est-rechazada{background:var(--bad);color:#fff;border-color:var(--bad)}.est-enviada{background:#1f6fb2;color:#fff;border-color:#1f6fb2}
+.sticky{position:sticky;bottom:0;background:var(--bg);padding:8px 0 calc(8px + env(safe-area-inset-bottom));z-index:4}
+.danger{color:var(--bad)!important;border-color:var(--bad)!important}
+.plant{display:flex;gap:8px;margin:6px 0 8px}.plant select{flex:1;font-size:15px}.plant button{font:inherit;font-weight:600;padding:0 14px;border-radius:10px;border:0;background:var(--pri);color:#fff}
+.logo-prev{max-width:160px;max-height:80px;display:block;margin:4px 0;background:#fff;border-radius:6px;padding:4px}
+.item textarea{font-size:15px;padding:8px 10px;background:var(--card);flex:1}
+.sugs{display:flex;flex-wrap:wrap;gap:5px;margin:-2px 0 6px}.sugs:empty{display:none}

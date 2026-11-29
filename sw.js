@@ -1,5 +1,5 @@
-const CACHE = 'ric-v6';
-const FILES = ['./', './index.html', './styles.css', './app.js', './calc.js', './data.js', './instalacion.js', './asistente.js', './buscador.js', './medicion.js', './ric-index.json', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
+const CACHE = 'ric-v7';
+const FILES = ['./', './index.html', './styles.css', './app.js', './calc.js', './data.js', './instalacion.js', './asistente.js', './buscador.js', './medicion.js', './cotizacion.js', './cotizaciones.js', './pdf-cotizacion.js', './vendor/jspdf.umd.min.js', './ric-index.json', './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))); self.clients.claim(); });
 self.addEventListener('fetch', (e) => {

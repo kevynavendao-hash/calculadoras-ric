@@ -7,6 +7,10 @@ App web instalable (PWA) con cálculos para instalaciones de consumo según los 
 Pregunta tipo de consumidor, empalme, canalizaciones (embutida, a la vista, intemperie, subterránea), recintos con centros y enchufes, y equipos. Entrega:
 mínimos por recinto (RIC N°10), demanda (RIC N°03), circuitos con protección, curva, sección, conductor, ducto y caída de tensión, tablero de ejemplo con diferenciales y reserva de 25% (RIC N°02 y N°10), alimentador, materiales por tipo de canalización (RIC N°04) y datos faltantes.
 
+## Cotizaciones
+
+Cotizaciones para trabajos domiciliarios, mantenciones y proyectos: datos del instalador (con logo y licencia SEC) y del cliente con validación de RUT, ítems de materiales, mano de obra y otros, descuento, factura con IVA 19% o boleta de honorarios con retención, condiciones, historial con estados, lista de precios propia, plantillas, importación de materiales desde "Nueva instalación" y PDF profesional (jsPDF, licencia MIT, en `vendor/`) para descargar o compartir por WhatsApp. Los datos se guardan solo en el teléfono (localStorage).
+
 ## Preguntas RIC
 
 Buscador sin conexión sobre el texto de los pliegos (`ric-index.json`, generado con `tools/indexar.py` desde los PDF con `pdftotext -layout`). Muestra los puntos numerados que responden la pregunta, con pliego y número.
@@ -46,5 +50,6 @@ npm test
 - `data.js`: tablas de los pliegos.
 - `calc.js`: funciones de cálculo puras.
 - `instalacion.js`, `asistente.js`: asistente de nueva instalación.
+- `cotizacion.js`, `cotizaciones.js`, `pdf-cotizacion.js`: cotizaciones y PDF.
 - `app.js`: interfaz.
 - `sw.js`, `manifest.webmanifest`: funcionamiento sin conexión e instalación.

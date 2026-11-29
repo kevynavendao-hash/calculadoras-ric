@@ -53,6 +53,16 @@ const EJEMPLOS = {
   },
 };
 
+// Convierte el estado del formulario (textos) en parámetros numéricos para calcularInstalacion
+export function paramsDesdeEstado(s) {
+  return {
+    tipo: s.tipo, sistema: s.sistema, canalizaciones: s.canalizaciones?.length ? s.canalizaciones : ['embutido'], canalAlimentador: s.canalAlimentador,
+    costero: s.costero, largoAlimentador: num(s.largoAlimentador), largoCircuito: num(s.largoCircuito), temp: num(s.temp) || 30,
+    recintos: (s.recintos || []).map((r) => ({ tipo: r.tipo, nombre: r.nombre, area: num(r.area), centros: num(r.centros), wCentro: num(r.wCentro), enchufes: num(r.enchufes), wEnchufe: num(r.wEnchufe) })),
+    equipos: (s.equipos || []).map((e) => ({ nombre: e.nombre, W: num(e.W), motor: !!e.motor })),
+  };
+}
+
 export function vistaAsistente(app, state, save, setTitle) {
   state.instalacion ??= VACIO();
   const s = state.instalacion;
@@ -116,12 +126,7 @@ export function vistaAsistente(app, state, save, setTitle) {
   const recalc = () => {
     const out = document.getElementById('wres');
     if (!out) return;
-    const p = {
-      tipo: s.tipo, sistema: s.sistema, canalizaciones: s.canalizaciones.length ? s.canalizaciones : ['embutido'], canalAlimentador: s.canalAlimentador,
-      costero: s.costero, largoAlimentador: num(s.largoAlimentador), largoCircuito: num(s.largoCircuito), temp: num(s.temp) || 30,
-      recintos: s.recintos.map((r) => ({ tipo: r.tipo, nombre: r.nombre, area: num(r.area), centros: num(r.centros), wCentro: num(r.wCentro), enchufes: num(r.enchufes), wEnchufe: num(r.wEnchufe) })),
-      equipos: s.equipos.map((e) => ({ nombre: e.nombre, W: num(e.W), motor: !!e.motor })),
-    };
+    const p = paramsDesdeEstado(s);
     try { out.innerHTML = resultado(calcularInstalacion(p), p, s._ej); } catch (err) { console.error(err); out.innerHTML = '<p class="warn">Revisa los datos ingresados.</p>'; }
     out.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
