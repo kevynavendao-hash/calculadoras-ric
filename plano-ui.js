@@ -65,7 +65,8 @@ export function montarPlano(slot, ctx) {
       <span><svg viewBox="0 -1 4 2"><line x1="0" y1="0" x2="4" y2="0" stroke="currentColor" stroke-width=".35" stroke-dasharray=".8 .5"/></svg> Sobrepuesto</span>
       <span><b class="plano-l">a</b> Letra: el interruptor «a» enciende los centros «a»</span>
     </div>
-    <div class="chips plano-circ">${est.lista.filter((c) => c.puntos).map((c) => `<span style="border-color:${c.color};color:${c.color}">● ${c.id} ${esc(c.nombre)}</span>`).join('')}</div>
+    <div class="plano-circ">${est.lista.filter((c) => c.puntos).map((c) => `<button type="button" data-foco="${c.id}" style="--c:${c.color}">● ${c.id} ${esc(c.nombre)}</button>`).join('')}</div>
+    <p class="min" id="plano-foco-txt"></p>
     <div id="plano-sel"></div>
     <div class="g2 plano-op">
       <label class="field"><span>Altura de cielo (m)</span><input id="plano-alto" inputmode="decimal" value="${esc(s.plano.alto ?? '')}" placeholder="${coma(ALTO_DEFECTO)}"></label>
@@ -74,7 +75,7 @@ export function montarPlano(slot, ctx) {
     <div class="actions"><button type="button" class="ghost" id="plano-auto">Reordenar recintos</button><button type="button" class="ghost" id="plano-rep">Repartir puntos</button></div>
     <h4>Estimación por circuito</h4>
     <table class="grid plano-tab"><tr><th>Circuito</th><th>Puntos</th><th>Canaliz.</th><th>Cable</th><th>Más lejos</th></tr>
-      ${est.lista.map((c) => `<tr><td><b style="color:${c.color}">${c.id}</b> ${esc(c.nombre)}</td><td>${c.puntos}</td><td>${c.canal} m${mixto(c.porTipo, c.canal)}</td><td>${c.cable} m</td><td>${c.masLejano} m</td></tr>`).join('')}
+      ${est.lista.map((c) => `<tr data-foco="${c.id}"><td><b style="color:${c.color}">${c.id}</b> ${esc(c.nombre)}</td><td>${c.puntos}</td><td>${c.canal} m${mixto(c.porTipo, c.canal)}</td><td>${c.cable} m</td><td>${c.masLejano} m</td></tr>`).join('')}
       <tr class="tot"><td><b>Total</b></td><td></td><td><b>${est.total.canal} m</b>${mixto(est.total.porTipo, est.total.canal)}</td><td><b>${est.total.cable} m</b></td><td></td></tr>
     </table>
     ${(() => {
@@ -127,7 +128,7 @@ export function montarPlano(slot, ctx) {
     vb = limites();
     svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
   }
-  const simbolo = (t, x, y, color, extra) => {
+  const simbolo = (t, x, y, color, extra = "") => {
     const c = color || '#555';
     if (t === 'c') return `<g ${extra}><circle cx="${x}" cy="${y}" r=".2" fill="#fff" stroke="${c}" stroke-width=".05"/><path d="M${x - 0.14} ${y - 0.14}L${x + 0.14} ${y + 0.14}M${x + 0.14} ${y - 0.14}L${x - 0.14} ${y + 0.14}" stroke="${c}" stroke-width=".05"/></g>`;
     if (t === 'e') return `<g ${extra}><path d="M${x - 0.18} ${y + 0.05}A.18 .18 0 0 1 ${x + 0.18} ${y + 0.05}Z" fill="${c}"/><line x1="${x - 0.22}" y1="${y + 0.05}" x2="${x + 0.22}" y2="${y + 0.05}" stroke="${c}" stroke-width=".04"/></g>`;
@@ -152,16 +153,22 @@ export function montarPlano(slot, ctx) {
     }
     // Recorridos y símbolos no reciben toques: en "Mover recintos" el toque llega al recinto de abajo
     L.push('<g pointer-events="none">');
-    if (s.plano.rutas || modo === 'tramos') {
+    // Circuito resaltado: el resto se ve tenue y en "Embutido / sobrepuesto" solo se tocan sus tramos
+    const foco = est.lista.find((c) => c.id === s.plano.foco) || null;
+    const enFoco = foco ? new Set([...foco.nodos.map((n) => n.clave), ...foco.tramos.map((x) => x.b.clave)]) : null;
+    const tenue = (clave) => (enFoco && !enFoco.has(clave) ? 'opacity=".22"' : '');
+    if (s.plano.rutas || modo === 'tramos' || foco) {
       const marcado = modo === 'tramos' ? s.plano.circTr : null;
-      for (const c of est.lista) {
+      for (const c of foco ? [...est.lista.filter((x) => x !== foco), foco] : est.lista) {
+        const op = foco ? (c === foco ? 1 : 0.12) : 0.8; const ancho = foco === c ? 0.03 : 0;
+        if (foco && c !== foco && !s.plano.rutas) continue;
         for (const tr of c.tramos) {
           const { a, b } = tr; const pts = `${a.x},${a.y} ${b.x},${a.y} ${b.x},${b.y}`;
           const vista = tr.tipo === 'vista';
           if (marcado === c.id) L.push(`<polyline points="${pts}" fill="none" stroke="#f2a900" stroke-width=".2" opacity=".35"/>`);
           if (modo === 'tramos' && s.plano.trSel?.c === c.id && s.plano.trSel?.clave === tr.clave) L.push(`<polyline points="${pts}" fill="none" stroke="#f2a900" stroke-width=".3" opacity=".9"/>`);
-          L.push(`<polyline points="${pts}" fill="none" stroke="${c.color}" stroke-width="${vista ? 0.06 : 0.05}" ${vista ? 'stroke-dasharray=".2 .12"' : ''} opacity=".8"/>`);
-          if (modo === 'tramos') H.push(`<polyline data-tr="${tr.clave}" data-c="${c.id}" points="${pts}" fill="none" stroke="transparent" stroke-width=".4" pointer-events="stroke"/>`);
+          L.push(`<polyline points="${pts}" fill="none" stroke="${c.color}" stroke-width="${(vista ? 0.06 : 0.05) + ancho}" ${vista ? 'stroke-dasharray=".2 .12"' : ''} opacity="${op}"/>`);
+          if (modo === 'tramos' && (!foco || c === foco)) H.push(`<polyline data-tr="${tr.clave}" data-c="${c.id}" points="${pts}" fill="none" stroke="transparent" stroke-width=".4" pointer-events="stroke"/>`);
         }
       }
     }
@@ -176,16 +183,17 @@ export function montarPlano(slot, ctx) {
           const nodo = est.lista.flatMap((c) => c.nodos).find((n) => n.sala === sa.i && n.tipo === t && n.j === j);
           const l = t === 'e' ? null : sa.let?.[t]?.[j];
           if (sw && l === sw.letra) L.push(`<circle cx="${x}" cy="${y}" r="${t === 'i' ? 0.24 : 0.32}" fill="#f2a90055" stroke="#f2a900" stroke-width="${sw.sa === sa && sw.j === j && t === 'i' ? 0.09 : 0.05}"/>`);
-          L.push(simbolo(t, x, y, nodo ? colorDe.get(nodo) : null));
-          if (l) L.push(`<text x="${x + (t === 'i' ? 0.14 : 0.2)}" y="${y - (t === 'i' ? 0.14 : 0.18)}" font-size="${t === 'i' ? 0.32 : 0.28}" font-weight="700" font-style="italic" fill="#14202b">${esc(l)}</text>`);
+          const op = tenue(`${sa.i}|${t}|${j}`);
+          L.push(simbolo(t, x, y, nodo ? colorDe.get(nodo) : null, op));
+          if (l) L.push(`<text x="${x + (t === 'i' ? 0.14 : 0.2)}" y="${y - (t === 'i' ? 0.14 : 0.18)}" font-size="${t === 'i' ? 0.32 : 0.28}" font-weight="700" font-style="italic" fill="#14202b" ${op}>${esc(l)}</text>`);
           H.push(hit(`data-pt="${sa.i}|${t}|${j}"`, x, y, t));
         });
       }
     }
     modelo.equipos.forEach((e, n) => {
       const nodo = est.lista.flatMap((c) => c.nodos).find((x) => x.tipo === 'q' && x.k === e.k);
-      L.push(simbolo('q', e.x, e.y, nodo ? colorDe.get(nodo) : null));
-      L.push(`<text x="${e.x + 0.28}" y="${e.y + 0.1}" font-size=".24" fill="#5b6875">${esc(e.nombre)}</text>`);
+      L.push(simbolo('q', e.x, e.y, nodo ? colorDe.get(nodo) : null, tenue(`q|${n}`)));
+      L.push(`<text x="${e.x + 0.28}" y="${e.y + 0.1}" font-size=".24" fill="#5b6875" ${tenue(`q|${n}`)}>${esc(e.nombre)}</text>`);
       H.push(hit(`data-pt="q|${n}"`, e.x, e.y, 'q'));
     });
     const [tx, ty] = modelo.tablero;
@@ -194,7 +202,7 @@ export function montarPlano(slot, ctx) {
     (modelo.cajas || []).forEach((k, n) => {
       const usada = est.cajasUsadas?.has(`k|${n}`);
       if ((modo === 'tramos' || modo === 'puntos') && s.plano.cajaSel === n) L.push(`<circle cx="${k.x}" cy="${k.y}" r=".26" fill="#f2a90055" stroke="#f2a900" stroke-width=".06"/>`);
-      L.push(`<circle cx="${k.x}" cy="${k.y}" r=".12" fill="${usada ? '#14202b' : '#9aa7b3'}" stroke="#fff" stroke-width=".03"/>`);
+      L.push(`<circle cx="${k.x}" cy="${k.y}" r=".12" fill="${usada ? '#14202b' : '#9aa7b3'}" stroke="#fff" stroke-width=".03" ${tenue(`k|${n}`)}/>`);
       if (modo === 'tramos' || modo === 'puntos') H.push(`<circle data-pt="k|${n}" cx="${k.x}" cy="${k.y}" r=".38" fill="transparent"/>`);
     });
     // Escala
@@ -495,6 +503,21 @@ export function montarPlano(slot, ctx) {
   svg.addEventListener('pointerup', soltar);
   svg.addEventListener('pointercancel', soltar);
 
+  // ---------- Resaltar un circuito (chips y filas de la tabla) ----------
+  function marcarFoco() {
+    const f = est.lista.find((c) => c.id === s.plano.foco);
+    slot.querySelectorAll('[data-foco]').forEach((el) => el.classList.toggle('on', el.dataset.foco === f?.id));
+    slot.querySelector('.plano-circ').classList.toggle('foco', !!f);
+    slot.querySelector('.plano-tab').classList.toggle('foco', !!f);
+    slot.querySelector('#plano-foco-txt').textContent = f ? `Mostrando ${f.id} ${f.nombre}: ${f.puntos} puntos, ${f.canal} m de canalización y ${f.cable} m de cable. Tócalo de nuevo para ver todos.` : 'Toca un circuito para resaltarlo en el plano.';
+  }
+  slot.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-foco]'); if (!el) return;
+    s.plano.foco = s.plano.foco === el.dataset.foco ? null : el.dataset.foco;
+    ctx.guardar(); marcarFoco(); dibujar();
+    if (el.tagName === 'TR' && s.plano.foco) slot.querySelector('.plano-box').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
   // ---------- Controles ----------
   slot.querySelector('.plano-modo').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-modo]'); if (!b) return;
@@ -518,6 +541,6 @@ export function montarPlano(slot, ctx) {
   const bl = slot.querySelector('#plano-largo');
   if (bl) bl.onclick = () => { s.largoCircuito = String(est.masLejano); ctx.guardar(); ctx.recalcular(true); };
 
-  encuadrar(); aplicarZoom(); dibujar(); panelSeleccion();
+  encuadrar(); aplicarZoom(); marcarFoco(); dibujar(); panelSeleccion();
   if (ultimoScroll && nivel() > 1) [wrap.scrollLeft, wrap.scrollTop] = ultimoScroll;
 }

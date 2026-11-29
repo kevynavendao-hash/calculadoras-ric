@@ -23,6 +23,8 @@ En ese mismo modo, al elegir un tramo se puede poner una caja de derivación (pu
 
 Además, la app cuenta sola una caja por centro, una caja rectangular por enchufe, interruptor o equipo, y una caja de derivación sobre cada enchufe o equipo desde el que sigue el recorrido. Cada caja es embutida o sobrepuesta según el tramo que llega a ella, y así pasan a la cotización.
 
+Tocando un circuito (en los botones bajo el plano o en su fila de la tabla) se resalta en el plano con sus tramos, puntos y cajas, y el resto queda tenue; en *Embutido / sobrepuesto* solo se pueden tocar sus tramos. Tocándolo de nuevo se ven todos.
+
 Con esas posiciones la app estima, por circuito, los metros de canalización y de cable y el punto más lejano. Los recorridos son en ángulo recto por el cielo desde el tablero (árbol de menor largo), con bajadas a enchufes (0,3 m), interruptores (1,1 m, RIC N°10 5.1.2.4) y equipos, fase, neutro y tierra por circuito y 10% extra. En iluminación, a cada interruptor baja fase y retorno (3 hilos en combinación) hasta el centro más cercano de su letra, y el retorno sigue a los demás centros de esa letra. Es una aproximación: no incluye el alimentador ni desvíos por vigas o puertas. Si la opción está marcada, *Cotizaciones › Importar desde Nueva instalación* usa estos metros para el cable y la tubería (separada en embutida y sobrepuesta, con abrazaderas cada 1,2 m para la sobrepuesta según la tabla 4.24 del RIC N°04), cobra la mano de obra por punto embutido o a la vista según el tramo, y el punto más lejano se puede usar como largo de circuito para la caída de tensión. Lógica en `plano.js`, interfaz en `plano-ui.js`.
 
 ## Cotizaciones

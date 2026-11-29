@@ -132,3 +132,10 @@ textarea{width:100%;font:inherit;font-size:15px;padding:10px 12px;border-radius:
 .plano-ed{margin-top:8px}.plano-ed output{display:block;padding:8px 0;font-weight:600}
 .plano-l{font-style:italic;color:var(--ink)}
 .tipo-t{display:block;font-size:11.5px;color:var(--mute);white-space:nowrap}
+.plano-circ{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}
+.plano-circ button{font:inherit;font-size:13px;font-weight:600;padding:6px 10px;border-radius:99px;border:1.5px solid var(--c);background:transparent;color:var(--c);cursor:pointer}
+.plano-circ button.on{background:var(--c);color:#fff}
+.plano-circ.foco button:not(.on){opacity:.45}
+.plano-tab tr[data-foco]{cursor:pointer}
+.plano-tab tr.on td{background:#f2a90026}
+.plano-tab.foco tr[data-foco]:not(.on) td{opacity:.55}
