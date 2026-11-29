@@ -240,7 +240,9 @@ export const PLANTILLAS = {
 const fmtS = (s) => String(s).replace('.', ',');
 const red5 = (m) => Math.ceil(m / 5) * 5;
 
-export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO) {
+// est (opcional): estimación del plano (plano.js, estimarRecorridos). Si viene, los metros de cable y canalización
+// de cada circuito salen del plano en vez del largo típico de circuito.
+export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO, est = null) {
   const items = [];
   const add = (grupo, desc, unidad, cant) => { if (cant > 0) items.push({ grupo, desc, unidad, cant, precio: '' }); };
   const canal = p.canalizaciones?.[0] || 'embutido';
@@ -257,12 +259,15 @@ export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO) {
   for (const c of r.circuitos) { const k = `Interruptor termomagnético 1P ${c.In} A curva ${c.curva}`; aut[k] = (aut[k] || 0) + 1; }
   for (const [k, n] of Object.entries(aut)) add('mat', k, 'un', n);
 
-  // Conductores y ductos de circuitos: fase, neutro y tierra, largo + 20% de holgura
+  // Conductores y ductos de circuitos: fase, neutro y tierra. Con plano, los metros estimados en él;
+  // si no, el largo típico + 20% de holgura en cable y 10% en ducto.
   const cond = {}; const duct = {};
   for (const c of r.circuitos) {
+    const e = est?.porCircuito?.[c.id];
+    const conPlano = e && e.puntos > 0;
     const kc = `Conductor ${c.conductor} ${fmtS(c.S)} mm²`;
-    cond[kc] = (cond[kc] || 0) + 3 * L * 1.2;
-    if (c.ducto?.d) { const kd = `Tubería Ø ${c.ducto.d} mm (${CANALIZACIONES[canal].toLowerCase()})`; duct[kd] = (duct[kd] || 0) + L * 1.1; }
+    cond[kc] = (cond[kc] || 0) + (conPlano ? e.cable : 3 * L * 1.2);
+    if (c.ducto?.d) { const kd = `Tubería Ø ${c.ducto.d} mm (${CANALIZACIONES[canal].toLowerCase()})`; duct[kd] = (duct[kd] || 0) + (conPlano ? e.canal : L * 1.1); }
   }
   // Alimentador
   const al = r.alimentador;
@@ -299,7 +304,7 @@ export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO) {
   T('mediciones', 1);
   T('te1', 1);
 
-  const descripcion = `${r.tipoInfo.nombre}: ${r.circuitos.length} circuitos, demanda de ${(r.kWdem).toLocaleString('es-CL', { maximumFractionDigits: 2 })} kW, protección general de ${r.InGeneral ?? '–'} A, según pliegos técnicos RIC.`;
+  const descripcion = `${r.tipoInfo.nombre}: ${r.circuitos.length} circuitos, demanda de ${(r.kWdem).toLocaleString('es-CL', { maximumFractionDigits: 2 })} kW, protección general de ${r.InGeneral ?? '–'} A, según pliegos técnicos RIC.${est ? ' Metros de cable y canalización estimados desde el plano (aproximado).' : ''}`;
   return { items, descripcion };
 }
 

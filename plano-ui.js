@@ -1,0 +1,275 @@
+// Editor táctil del plano en "Nueva instalación": mover y redimensionar recintos, mover puntos y tablero,
+// y ver la estimación de canalización y cable por circuito.
+import { prepararPlano, estimarRecorridos, autoUbicar, repartir, dimensiones, absoluto, ALTO_DEFECTO } from './plano.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const num = (v) => { if (v == null || v === '') return null; const n = Number(String(v).trim().replace(',', '.')); return Number.isFinite(n) ? n : null; };
+const fmt = (x, d = 1) => Number(x).toLocaleString('es-CL', { maximumFractionDigits: d });
+const r1 = (x) => Math.round(x * 10) / 10;
+const coma = (x) => String(r1(x)).replace('.', ',');
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const ZOOMS = [1, 1.5, 2, 3];
+let ultimoScroll = null; // posición dentro del plano ampliado, para no perderla al recalcular
+const RELLENO = { dormitorio: '#e8f1fb', living: '#fdf3e1', comedor: '#fdf3e1', estar: '#fdf3e1', cocina: '#e9f7ef', bano: '#e6f6f8', lavadero: '#e6f6f8', pasillo: '#f2f2f2', exterior: '#eef6e4' };
+
+/**
+ * Dibuja la tarjeta del plano dentro de `slot` y la deja lista para editar.
+ * ctx: { s: estado del asistente, r: resultado del cálculo, guardar(), recalcular() }
+ */
+export function montarPlano(slot, ctx) {
+  const { s, r } = ctx;
+  if (!slot || !(s.recintos || []).length) return;
+  let modelo = prepararPlano(s, r);
+  let est = estimarRecorridos(modelo, r);
+  ctx.guardar();
+  s.plano.modo ??= 'ver';
+  s.plano.usar ??= true; // por defecto los materiales usan los metros del plano
+  s.plano.rutas ??= true;
+  // Recinto seleccionado (posición en s.recintos)
+  const sel = () => (s.plano.sel != null && modelo.salas.some((x) => x.k === s.plano.sel) ? s.plano.sel : null);
+  const salaDe = (k) => modelo.salas.find((x) => x.k === k);
+  const colorDe = new Map();
+  est.lista.forEach((c) => c.nodos.forEach((n) => colorDe.set(n, c.color)));
+
+  slot.innerHTML = `<div class="result plano-card">
+    <h3>Plano y recorridos (aproximado)</h3>
+    <p class="note">Ordena los recintos como quedan en la obra y ajusta sus medidas. Los centros, enchufes e interruptores se reparten solos y los puedes mover. Con eso calculo cuánta canalización y cable lleva cada circuito.</p>
+    <div class="seg plano-modo">${[['ver', 'Ver'], ['recintos', 'Mover recintos'], ['puntos', 'Mover puntos']].map(([k, l]) => `<button type="button" data-modo="${k}" class="${s.plano.modo === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="plano-box">
+      <div class="plano-wrap"><svg class="plano ${s.plano.modo !== 'ver' ? 'edit' : ''}" id="plano-svg" xmlns="http://www.w3.org/2000/svg"><g id="plano-g"></g></svg></div>
+      <div class="plano-zoom"><button type="button" data-z="-1" aria-label="Alejar">−</button><button type="button" data-z="1" aria-label="Acercar">+</button></div>
+    </div>
+    <div class="plano-ley">
+      <span><svg viewBox="-1 -1 2 2"><circle r=".8" fill="#fff" stroke="currentColor" stroke-width=".25"/><path d="M-.55-.55.55.55M.55-.55-.55.55" stroke="currentColor" stroke-width=".25"/></svg> Centro</span>
+      <span><svg viewBox="-1 -1 2 2"><path d="M-.8.3A.8.8 0 0 1 .8.3Z" fill="currentColor"/><line x1="-1" y1=".3" x2="1" y2=".3" stroke="currentColor" stroke-width=".2"/></svg> Enchufe</span>
+      <span><svg viewBox="-1 -1 2 2"><circle r=".45" fill="#fff" stroke="currentColor" stroke-width=".25"/><path d="M.3-.3.9-.9" stroke="currentColor" stroke-width=".25"/></svg> Interruptor</span>
+      <span><svg viewBox="-1 -1 2 2"><rect x="-.8" y="-.8" width="1.6" height="1.6" fill="#fff" stroke="currentColor" stroke-width=".25"/><text y=".45" text-anchor="middle" font-size="1.2" fill="currentColor">Q</text></svg> Equipo</span>
+      <span><svg viewBox="-1 -1 2 2"><rect x="-.9" y="-.5" width="1.8" height="1" fill="currentColor"/></svg> Tablero</span>
+    </div>
+    <div class="chips plano-circ">${est.lista.filter((c) => c.puntos).map((c) => `<span style="border-color:${c.color};color:${c.color}">● ${c.id} ${esc(c.nombre)}</span>`).join('')}</div>
+    <div id="plano-sel"></div>
+    <div class="g2 plano-op">
+      <label class="field"><span>Altura de cielo (m)</span><input id="plano-alto" inputmode="decimal" value="${esc(s.plano.alto ?? '')}" placeholder="${coma(ALTO_DEFECTO)}"></label>
+      <label class="chk"><input type="checkbox" id="plano-rutas" ${s.plano.rutas ? 'checked' : ''}> Ver recorridos</label>
+    </div>
+    <div class="actions"><button type="button" class="ghost" id="plano-auto">Reordenar recintos</button><button type="button" class="ghost" id="plano-rep">Repartir puntos</button></div>
+    <h4>Estimación por circuito</h4>
+    <table class="grid plano-tab"><tr><th>Circuito</th><th>Puntos</th><th>Canaliz.</th><th>Cable</th><th>Más lejos</th></tr>
+      ${est.lista.map((c) => `<tr><td><b style="color:${c.color}">${c.id}</b> ${esc(c.nombre)}</td><td>${c.puntos}</td><td>${c.canal} m</td><td>${c.cable} m</td><td>${c.masLejano} m</td></tr>`).join('')}
+      <tr class="tot"><td><b>Total</b></td><td></td><td><b>${est.total.canal} m</b></td><td><b>${est.total.cable} m</b></td><td></td></tr>
+    </table>
+    <label class="chk"><input type="checkbox" id="plano-usar" ${s.plano.usar ? 'checked' : ''}> Usar estos metros en los materiales de la cotización</label>
+    ${est.masLejano && Math.abs(est.masLejano - (num(s.largoCircuito) || 15)) >= 2 ? `<button type="button" class="add" id="plano-largo">Usar ${est.masLejano} m (el punto más lejano) como largo de circuito para la caída de tensión</button>` : ''}
+    <p class="note">Aproximado: recorridos en ángulo recto por el cielo desde el tablero, bajadas a enchufes (${coma(0.3)} m), interruptores (${coma(1.1)} m, RIC N°10 5.1.2.4) y equipos, ${3} conductores por circuito (fase, neutro y tierra) y 10% extra para conexiones. No incluye el alimentador ni desvíos por vigas o puertas: agrega un margen según la obra.</p>
+  </div>`;
+
+  const svg = slot.querySelector('#plano-svg');
+  const g = slot.querySelector('#plano-g');
+  const wrap = slot.querySelector('.plano-wrap');
+
+  // ---------- Zoom ----------
+  const nivel = () => (ZOOMS.includes(s.plano.zoom) ? s.plano.zoom : 1);
+  function aplicarZoom() {
+    const z = nivel();
+    svg.style.width = `${z * 100}%`;
+    svg.classList.toggle('zoom', z > 1);
+    slot.querySelector('[data-z="-1"]').disabled = z === ZOOMS[0];
+    slot.querySelector('[data-z="1"]').disabled = z === ZOOMS[ZOOMS.length - 1];
+  }
+  slot.querySelector('.plano-zoom').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-z]'); if (!b) return;
+    const k = clamp(ZOOMS.indexOf(nivel()) + Number(b.dataset.z), 0, ZOOMS.length - 1);
+    // mantiene el centro de lo que se ve
+    const fx = (wrap.scrollLeft + wrap.clientWidth / 2) / wrap.scrollWidth; const fy = (wrap.scrollTop + wrap.clientHeight / 2) / wrap.scrollHeight;
+    s.plano.zoom = ZOOMS[k]; ctx.guardar(); aplicarZoom();
+    wrap.scrollLeft = fx * wrap.scrollWidth - wrap.clientWidth / 2; wrap.scrollTop = fy * wrap.scrollHeight - wrap.clientHeight / 2;
+    ultimoScroll = [wrap.scrollLeft, wrap.scrollTop];
+  });
+  wrap.addEventListener('scroll', () => { ultimoScroll = [wrap.scrollLeft, wrap.scrollTop]; }, { passive: true });
+
+  // ---------- Dibujo ----------
+  let vb = null;
+  function limites() {
+    const xs = []; const ys = [];
+    for (const sa of modelo.salas) { xs.push(sa.x, sa.x + sa.w); ys.push(sa.y, sa.y + sa.h); }
+    xs.push(modelo.tablero[0]); ys.push(modelo.tablero[1]);
+    for (const e of modelo.equipos) { xs.push(e.x); ys.push(e.y); }
+    const m = 0.8;
+    return { x: Math.floor(Math.min(...xs) - m), y: Math.floor(Math.min(...ys) - m), w: Math.ceil(Math.max(...xs) - Math.min(...xs) + 2 * m) + 1, h: Math.ceil(Math.max(...ys) - Math.min(...ys) + 2 * m) + 1 };
+  }
+  function encuadrar() {
+    vb = limites();
+    svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  }
+  const simbolo = (t, x, y, color, extra) => {
+    const c = color || '#555';
+    if (t === 'c') return `<g ${extra}><circle cx="${x}" cy="${y}" r=".2" fill="#fff" stroke="${c}" stroke-width=".05"/><path d="M${x - 0.14} ${y - 0.14}L${x + 0.14} ${y + 0.14}M${x + 0.14} ${y - 0.14}L${x - 0.14} ${y + 0.14}" stroke="${c}" stroke-width=".05"/></g>`;
+    if (t === 'e') return `<g ${extra}><path d="M${x - 0.18} ${y + 0.05}A.18 .18 0 0 1 ${x + 0.18} ${y + 0.05}Z" fill="${c}"/><line x1="${x - 0.22}" y1="${y + 0.05}" x2="${x + 0.22}" y2="${y + 0.05}" stroke="${c}" stroke-width=".04"/></g>`;
+    if (t === 'i') return `<g ${extra}><circle cx="${x}" cy="${y}" r=".1" fill="#fff" stroke="${c}" stroke-width=".05"/><path d="M${x + 0.07} ${y - 0.07}L${x + 0.22} ${y - 0.22}" stroke="${c}" stroke-width=".05"/></g>`;
+    if (t === 'q') return `<g ${extra}><rect x="${x - 0.2}" y="${y - 0.2}" width=".4" height=".4" fill="#fff" stroke="${c}" stroke-width=".05"/><text x="${x}" y="${y + 0.11}" font-size=".3" text-anchor="middle" fill="${c}" stroke="none">Q</text></g>`;
+    return `<g ${extra}><rect x="${x - 0.3}" y="${y - 0.15}" width=".6" height=".3" fill="#14202b"/><text x="${x}" y="${y - 0.25}" font-size=".28" text-anchor="middle" fill="#14202b" stroke="none">T</text></g>`;
+  };
+  function dibujar() {
+    const L = [];
+    const modo = s.plano.modo;
+    const H = []; // zonas táctiles (puntos y esquinas para cambiar tamaño), encima de todo
+    // Cuadrícula de 1 m
+    for (let x = vb.x; x <= vb.x + vb.w; x++) L.push(`<line x1="${x}" y1="${vb.y}" x2="${x}" y2="${vb.y + vb.h}" stroke="#0001" stroke-width=".02"/>`);
+    for (let y = vb.y; y <= vb.y + vb.h; y++) L.push(`<line x1="${vb.x}" y1="${y}" x2="${vb.x + vb.w}" y2="${y}" stroke="#0001" stroke-width=".02"/>`);
+    // Recintos
+    for (const sa of modelo.salas) {
+      const elegido = sel() === sa.k;
+      L.push(`<g data-room="${sa.i}"><rect x="${sa.x}" y="${sa.y}" width="${sa.w}" height="${sa.h}" fill="${RELLENO[sa.tipo] || '#f6f1fb'}" stroke="${elegido ? '#f2a900' : '#14202b'}" stroke-width="${elegido ? 0.1 : 0.06}"/>
+        <text x="${sa.x + 0.12}" y="${sa.y + 0.38}" font-size=".3" font-weight="700" fill="#14202b">${esc(sa.nombre)}</text>
+        <text x="${sa.x + 0.12}" y="${sa.y + 0.7}" font-size=".24" fill="#5b6875">${coma(sa.w)} × ${coma(sa.h)} m</text></g>`);
+      if (modo === 'recintos') H.push(`<rect data-handle="${sa.i}" x="${sa.x + sa.w - 0.28}" y="${sa.y + sa.h - 0.28}" width=".42" height=".42" rx=".06" fill="#f2a900" stroke="#14202b" stroke-width=".03"/>`);
+    }
+    // Recorridos y símbolos no reciben toques: en "Mover recintos" el toque llega al recinto de abajo
+    L.push('<g pointer-events="none">');
+    if (s.plano.rutas) {
+      for (const c of est.lista) {
+        for (const [a, b] of c.tramos) L.push(`<polyline points="${a.x},${a.y} ${b.x},${a.y} ${b.x},${b.y}" fill="none" stroke="${c.color}" stroke-width=".05" stroke-dasharray=".15 .1" opacity=".75"/>`);
+      }
+    }
+    // Puntos
+    const hit = (attr, x, y) => (modo === 'puntos' ? `<circle ${attr} cx="${x}" cy="${y}" r=".45" fill="transparent"/>` : '');
+    for (const sa of modelo.salas) {
+      for (const t of ['c', 'e', 'i']) {
+        (sa.pts[t] || []).forEach((f, j) => {
+          const [x, y] = absoluto(sa, f);
+          const nodo = est.lista.flatMap((c) => c.nodos).find((n) => n.sala === sa.i && n.tipo === t && n.j === j);
+          L.push(simbolo(t, x, y, nodo ? colorDe.get(nodo) : null));
+          H.push(hit(`data-pt="${sa.i}|${t}|${j}"`, x, y));
+        });
+      }
+    }
+    modelo.equipos.forEach((e, n) => {
+      const nodo = est.lista.flatMap((c) => c.nodos).find((x) => x.tipo === 'q' && x.k === e.k);
+      L.push(simbolo('q', e.x, e.y, nodo ? colorDe.get(nodo) : null));
+      L.push(`<text x="${e.x + 0.28}" y="${e.y + 0.1}" font-size=".24" fill="#5b6875">${esc(e.nombre)}</text>`);
+      H.push(hit(`data-pt="q|${n}"`, e.x, e.y));
+    });
+    const [tx, ty] = modelo.tablero;
+    L.push(simbolo('t', tx, ty)); H.push(hit('data-pt="t"', tx, ty));
+    // Escala
+    L.push(`<g><line x1="${vb.x + 0.3}" y1="${vb.y + vb.h - 0.3}" x2="${vb.x + 1.3}" y2="${vb.y + vb.h - 0.3}" stroke="#14202b" stroke-width=".05"/><text x="${vb.x + 0.8}" y="${vb.y + vb.h - 0.4}" font-size=".24" text-anchor="middle" fill="#14202b">1 m</text></g>`);
+    L.push('</g>');
+    g.innerHTML = L.join('') + H.join('');
+  }
+
+  function panelSeleccion() {
+    const i = sel(); const box = slot.querySelector('#plano-sel');
+    if (i == null) { box.innerHTML = s.plano.modo === 'recintos' ? '<p class="min">Toca un recinto para cambiar sus medidas. Arrástralo para moverlo y usa el cuadrado amarillo para cambiar su tamaño.</p>' : ''; return; }
+    const rec = s.recintos[i]; const d = dimensiones(rec);
+    box.innerHTML = `<div class="rec plano-ed"><div class="rec-h"><b>${esc(salaDe(i)?.nombre || rec.tipo)}</b><button type="button" class="del" id="plano-x" aria-label="Cerrar">✕</button></div>
+      <div class="g3"><label><span>Ancho (m)</span><input id="pl-w" inputmode="decimal" value="${coma(d.w)}"></label><label><span>Largo (m)</span><input id="pl-h" inputmode="decimal" value="${coma(d.h)}"></label><label><span>Superficie</span><output>${fmt(d.w * d.h)} m²</output></label></div>
+      <div class="actions"><button type="button" class="ghost" id="pl-girar">↻ Girar</button><button type="button" class="ghost" id="pl-aplicar">Aplicar medidas</button></div></div>`;
+    box.querySelector('#plano-x').onclick = () => { s.plano.sel = null; ctx.guardar(); dibujar(); panelSeleccion(); };
+    box.querySelector('#pl-girar').onclick = () => { fijarMedidas(i, d.h, d.w); };
+    box.querySelector('#pl-aplicar').onclick = () => {
+      const w = num(box.querySelector('#pl-w').value); const h = num(box.querySelector('#pl-h').value);
+      if (w > 0 && h > 0) fijarMedidas(i, w, h);
+    };
+  }
+  function fijarMedidas(i, w, h) {
+    const rec = s.recintos[i];
+    rec.ancho = coma(w); rec.largo = coma(h); rec.area = coma(r1(w * h));
+    ctx.guardar(); ctx.recalcular();
+  }
+
+  // ---------- Arrastre ----------
+  const aPlano = (ev) => {
+    const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+    const m = svg.getScreenCTM(); if (!m) return { x: 0, y: 0 };
+    const q = pt.matrixTransform(m.inverse()); return { x: q.x, y: q.y };
+  };
+  const pegar = (i, x, y, w, h) => { // ajusta a los bordes de otros recintos cercanos (30 cm)
+    let bx = null; let by = null;
+    for (const o of modelo.salas) {
+      if (o.i === i) continue;
+      for (const [a, b] of [[x, o.x], [x, o.x + o.w], [x + w, o.x], [x + w, o.x + o.w]]) if (Math.abs(a - b) < 0.3 && (bx == null || Math.abs(a - b) < Math.abs(bx))) bx = b - a;
+      for (const [a, b] of [[y, o.y], [y, o.y + o.h], [y + h, o.y], [y + h, o.y + o.h]]) if (Math.abs(a - b) < 0.3 && (by == null || Math.abs(a - b) < Math.abs(by))) by = b - a;
+    }
+    return [r1(x + (bx || 0)), r1(y + (by || 0))];
+  };
+  let arr = null;
+  svg.addEventListener('pointerdown', (ev) => {
+    const modo = s.plano.modo; if (modo === 'ver') return;
+    const t = ev.target.closest('[data-handle],[data-room],[data-pt]');
+    if (!t || (modo === 'puntos' && !t.dataset.pt)) { // zona vacía: desplaza el plano ampliado
+      if (nivel() === 1) return;
+      arr = { tipo: 'pan', x0: ev.clientX, y0: ev.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop, mov: false };
+      ev.preventDefault(); svg.setPointerCapture(ev.pointerId); return;
+    }
+    const p = aPlano(ev);
+    if (modo === 'recintos' && t.dataset.handle != null) {
+      const sa = modelo.salas[t.dataset.handle]; arr = { tipo: 'tam', sa, p0: p, w0: sa.w, h0: sa.h, mov: false };
+    } else if (modo === 'recintos' && t.closest('[data-room]')) {
+      const sa = modelo.salas[t.closest('[data-room]').dataset.room]; arr = { tipo: 'sala', sa, dx: p.x - sa.x, dy: p.y - sa.y, mov: false };
+    } else if (modo === 'puntos' && t.dataset.pt) {
+      arr = { tipo: 'pt', id: t.dataset.pt, mov: false };
+    } else return;
+    ev.preventDefault();
+    svg.setPointerCapture(ev.pointerId);
+  });
+  svg.addEventListener('pointermove', (ev) => {
+    if (!arr) return;
+    if (arr.tipo === 'pan') { wrap.scrollLeft = arr.sl - (ev.clientX - arr.x0); wrap.scrollTop = arr.st - (ev.clientY - arr.y0); return; }
+    const p = aPlano(ev); arr.mov = true;
+    if (arr.tipo === 'sala') {
+      const { sa } = arr; const [x, y] = pegar(sa.i, p.x - arr.dx, p.y - arr.dy, sa.w, sa.h);
+      sa.x = x; sa.y = y; s.recintos[sa.k].px = x; s.recintos[sa.k].py = y;
+    } else if (arr.tipo === 'tam') {
+      const { sa } = arr;
+      sa.w = Math.max(1, r1(arr.w0 + p.x - arr.p0.x)); sa.h = Math.max(1, r1(arr.h0 + p.y - arr.p0.y));
+    } else {
+      const [a, b, c] = arr.id.split('|');
+      if (a === 't') modelo.tablero = s.plano.tablero = [r1(p.x), r1(p.y)];
+      else if (a === 'q') { const e = modelo.equipos[b]; e.x = r1(p.x); e.y = r1(p.y); s.equipos[e.k].px = e.x; s.equipos[e.k].py = e.y; }
+      else {
+        const sa = modelo.salas[a];
+        sa.pts[b][c] = [Math.round(clamp((p.x - sa.x) / sa.w, 0, 1) * 100) / 100, Math.round(clamp((p.y - sa.y) / sa.h, 0, 1) * 100) / 100];
+      }
+    }
+    est = estimarRecorridos(modelo, r);
+    colorDe.clear(); est.lista.forEach((c) => c.nodos.forEach((n) => colorDe.set(n, c.color)));
+    dibujar();
+  });
+  const soltar = () => {
+    if (!arr) return;
+    const a = arr; arr = null;
+    if (a.tipo === 'pan') return;
+    if (!a.mov) { if (a.tipo === 'sala') { s.plano.sel = sel() === a.sa.k ? null : a.sa.k; ctx.guardar(); dibujar(); panelSeleccion(); } return; }
+    s.plano.usar = true;
+    if (a.tipo === 'tam') { fijarMedidas(a.sa.k, a.sa.w, a.sa.h); return; }
+    ctx.guardar(); ctx.recalcular();
+  };
+  svg.addEventListener('pointerup', soltar);
+  svg.addEventListener('pointercancel', soltar);
+
+  // ---------- Controles ----------
+  slot.querySelector('.plano-modo').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-modo]'); if (!b) return;
+    s.plano.modo = b.dataset.modo; ctx.guardar();
+    slot.querySelectorAll('[data-modo]').forEach((x) => x.classList.toggle('on', x === b));
+    svg.classList.toggle('edit', s.plano.modo !== 'ver');
+    dibujar(); panelSeleccion();
+  });
+  slot.querySelector('#plano-rutas').onchange = (ev) => { s.plano.rutas = ev.target.checked; ctx.guardar(); dibujar(); };
+  slot.querySelector('#plano-usar').onchange = (ev) => { s.plano.usar = ev.target.checked; ctx.guardar(); };
+  slot.querySelector('#plano-alto').onchange = (ev) => { const v = num(ev.target.value); s.plano.alto = v > 1.8 && v < 12 ? coma(v) : ''; ctx.guardar(); ctx.recalcular(); };
+  slot.querySelector('#plano-auto').onclick = () => {
+    const recs = s.recintos.filter((x) => x && x.tipo);
+    autoUbicar(recs, true); s.plano.tablero = null; s.equipos.forEach((e) => { delete e.px; delete e.py; });
+    ctx.guardar(); ctx.recalcular();
+  };
+  slot.querySelector('#plano-rep').onclick = () => {
+    for (const rec of s.recintos) if (rec.pts) { const d = dimensiones(rec); for (const t of ['c', 'e', 'i']) rec.pts[t] = repartir(t, (rec.pts[t] || []).length, d.w, d.h); }
+    ctx.guardar(); ctx.recalcular();
+  };
+  const bl = slot.querySelector('#plano-largo');
+  if (bl) bl.onclick = () => { s.largoCircuito = String(est.masLejano); ctx.guardar(); ctx.recalcular(true); };
+
+  encuadrar(); aplicarZoom(); dibujar(); panelSeleccion();
+  if (ultimoScroll && nivel() > 1) [wrap.scrollLeft, wrap.scrollTop] = ultimoScroll;
+}

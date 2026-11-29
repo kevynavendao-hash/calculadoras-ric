@@ -1,6 +1,7 @@
 // Interfaz del asistente "Nueva instalación"
 import { TIPOS_INSTALACION, RECINTOS, CANALIZACIONES, minimosRecinto, calcularInstalacion } from './instalacion.js';
 import { diagramaUnilineal } from './unilineal.js';
+import { montarPlano } from './plano-ui.js';
 import { esNativo, guardarArchivo, compartirArchivo } from './nativo.js';
 
 const fmt = (x, d = 2) => (x == null || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d }));
@@ -55,12 +56,16 @@ const EJEMPLOS = {
   },
 };
 
+// Superficie desde ancho × largo, si ambos están
+const superficie = (r) => { const a = num(r.ancho); const l = num(r.largo); return a > 0 && l > 0 ? Math.round(a * l * 100) / 100 : null; };
+const coma = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
+
 // Convierte el estado del formulario (textos) en parámetros numéricos para calcularInstalacion
 export function paramsDesdeEstado(s) {
   return {
     tipo: s.tipo, sistema: s.sistema, canalizaciones: s.canalizaciones?.length ? s.canalizaciones : ['embutido'], canalAlimentador: s.canalAlimentador,
     costero: s.costero, largoAlimentador: num(s.largoAlimentador), largoCircuito: num(s.largoCircuito), temp: num(s.temp) || 30,
-    recintos: (s.recintos || []).map((r) => ({ tipo: r.tipo, nombre: r.nombre, area: num(r.area), centros: num(r.centros), wCentro: num(r.wCentro), enchufes: num(r.enchufes), wEnchufe: num(r.wEnchufe) })),
+    recintos: (s.recintos || []).map((r) => ({ tipo: r.tipo, nombre: r.nombre, area: num(r.area) ?? superficie(r), centros: num(r.centros), wCentro: num(r.wCentro), enchufes: num(r.enchufes), wEnchufe: num(r.wEnchufe) })),
     equipos: (s.equipos || []).map((e) => ({ nombre: e.nombre, W: num(e.W), motor: !!e.motor })),
   };
 }
@@ -72,13 +77,15 @@ export function vistaAsistente(app, state, save, setTitle) {
 
   const render = () => {
     const recHTML = s.recintos.map((r, i) => {
-      const min = minimosRecinto(s.tipo, { tipo: r.tipo, area: num(r.area), perimetro: num(r.perimetro) });
+      const min = minimosRecinto(s.tipo, { tipo: r.tipo, area: num(r.area) ?? superficie(r), perimetro: num(r.perimetro) });
       return `<div class="rec" data-i="${i}">
         <div class="rec-h"><select data-k="tipo">${Object.entries(RECINTOS).map(([k, v]) => `<option value="${k}" ${r.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
         <button type="button" class="del" data-del="rec" aria-label="Quitar">✕</button></div>
         <div class="g2">
           <label><span>Nombre (opcional)</span><input data-k="nombre" value="${esc(r.nombre)}"></label>
           <label><span>Superficie (m²)</span><input data-k="area" inputmode="decimal" value="${esc(r.area)}"></label>
+          <label><span>Ancho (m)</span><input data-k="ancho" inputmode="decimal" value="${esc(r.ancho)}" placeholder="opcional"></label>
+          <label><span>Largo (m)</span><input data-k="largo" inputmode="decimal" value="${esc(r.largo)}" placeholder="opcional"></label>
           <label><span>Centros de luz</span><input data-k="centros" inputmode="numeric" value="${esc(r.centros)}" placeholder="mín. ${min.centros}"></label>
           <label><span>W por luminaria</span><input data-k="wCentro" inputmode="decimal" value="${esc(r.wCentro)}" placeholder="100"></label>
           <label><span>Enchufes</span><input data-k="enchufes" inputmode="numeric" value="${esc(r.enchufes)}" placeholder="mín. ${min.enchufes}"></label>
@@ -125,18 +132,41 @@ export function vistaAsistente(app, state, save, setTitle) {
     bind();
   };
 
-  const recalc = () => {
+  // scroll: false cuando el cambio viene del plano (se queda donde está la persona)
+  const recalc = (scroll = true) => {
     const out = document.getElementById('wres');
     if (!out) return;
+    const y = window.scrollY;
     const p = paramsDesdeEstado(s);
     try {
       const r = calcularInstalacion(p);
       out.innerHTML = resultado(r, p, s._ej);
       const bi = out.querySelector('#unifilar-img');
       if (bi) bi.onclick = () => exportarUnilineal(r, p, out.querySelector('#unifilar-msg'));
+      try {
+        montarPlano(out.querySelector('#plano-slot'), { s, r, guardar: save, recalcular: (sc = false) => { sincronizarForm(); recalc(sc); } });
+      } catch (err) { console.error(err); }
     } catch (err) { console.error(err); out.innerHTML = '<p class="warn">Revisa los datos ingresados.</p>'; }
-    out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (scroll) out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else window.scrollTo(0, y);
   };
+
+  // Lleva al formulario los cambios hechos desde el plano (medidas y largo de circuito)
+  function sincronizarForm() {
+    app.querySelectorAll('form [data-i]').forEach((el) => {
+      const rec = s.recintos[el.dataset.i]; if (!rec) return;
+      for (const k of ['area', 'ancho', 'largo']) { const inp = el.querySelector(`[data-k=${k}]`); if (inp && inp.value !== String(rec[k] ?? '')) inp.value = rec[k] ?? ''; }
+      actualizarMinimos(el, rec);
+    });
+    const lc = app.querySelector('[data-g=largoCircuito]');
+    if (lc && lc.value !== String(s.largoCircuito ?? '')) lc.value = s.largoCircuito ?? '';
+  }
+  function actualizarMinimos(el, rec) {
+    const min = minimosRecinto(s.tipo, { tipo: rec.tipo, area: num(rec.area) ?? superficie(rec) });
+    el.querySelector('[data-k=centros]').placeholder = `mín. ${min.centros}`;
+    el.querySelector('[data-k=enchufes]').placeholder = `mín. ${min.enchufes}`;
+    el.querySelector('.min').textContent = `Mínimo RIC: ${min.centros} centros y ${min.enchufes} enchufes${min.ref ? ` (${min.ref})` : ''}. Si dejas en blanco se usa el mínimo.`;
+  }
 
   function bind() {
     const form = app.querySelector('form');
@@ -147,13 +177,15 @@ export function vistaAsistente(app, state, save, setTitle) {
       if (t.dataset.g) s[t.dataset.g] = t.value;
       else if (rec) s.recintos[rec.dataset.i][t.dataset.k] = t.value;
       else if (eq) s.equipos[eq.dataset.e][t.dataset.k] = t.value;
-      s._ej = null; save();
-      if (rec && t.dataset.k === 'area') {
-        const min = minimosRecinto(s.tipo, { tipo: s.recintos[rec.dataset.i].tipo, area: num(t.value) });
-        rec.querySelector('[data-k=centros]').placeholder = `mín. ${min.centros}`;
-        rec.querySelector('[data-k=enchufes]').placeholder = `mín. ${min.enchufes}`;
-        rec.querySelector('.min').textContent = `Mínimo RIC: ${min.centros} centros y ${min.enchufes} enchufes${min.ref ? ` (${min.ref})` : ''}. Si dejas en blanco se usa el mínimo.`;
+      if (rec && ['area', 'ancho', 'largo'].includes(t.dataset.k)) {
+        // Ancho × largo calcula la superficie; si se escribe la superficie, se ajusta el largo
+        const x = s.recintos[rec.dataset.i];
+        const a = num(x.ancho); const l = num(x.largo); const sup = num(x.area);
+        if (t.dataset.k !== 'area' && a > 0 && l > 0) { x.area = coma(a * l); rec.querySelector('[data-k=area]').value = x.area; }
+        else if (t.dataset.k === 'area' && a > 0 && sup > 0) { x.largo = coma(sup / a); rec.querySelector('[data-k=largo]').value = x.largo; }
+        actualizarMinimos(rec, x);
       }
+      s._ej = null; save();
     });
     form.addEventListener('change', (e) => {
       const t = e.target;
@@ -176,7 +208,7 @@ export function vistaAsistente(app, state, save, setTitle) {
       if (b.dataset.del === 'eq') { s.equipos.splice(b.closest('[data-e]').dataset.e, 1); save(); keepScroll(render); }
     });
     app.querySelectorAll('[data-ej]').forEach((b) => { b.onclick = () => { state.instalacion = structuredClone(EJEMPLOS[b.dataset.ej].datos); state.instalacion._ej = b.dataset.ej; save(); vistaAsistente(app, state, save, setTitle); setTimeout(() => document.getElementById('calcular').click(), 0); }; });
-    document.getElementById('calcular').onclick = recalc;
+    document.getElementById('calcular').onclick = () => recalc();
     document.getElementById('limpiar').onclick = () => { state.instalacion = VACIO(); save(); vistaAsistente(app, state, save, setTitle); };
   }
 
@@ -225,6 +257,8 @@ function resultado(r, p, ej) {
     <p class="note">Cada circuito lleva fase, neutro y tierra en su propio ducto (tabla 4.17 o 4.19). Si juntas varios circuitos en un mismo ducto, usa la calculadora de llenado de ducto y aplica el factor fn de la tabla 4.6 cuando haya más de 3 conductores activos. Iluminación en 10 A con 1,5 mm² y enchufes en 16 A con 2,5 mm² (RIC N°04, 5.4). Se carga cada circuito hasta el 90% de su capacidad (RIC N°10, 5.1.4.4). La caída de los circuitos se limita a ${fmt(5 - 3)}% para que, sumada al 3% del alimentador, no pase del 5%.</p>
     ${r.fases ? `<p>Reparto por fase: L1 ${fmt(r.fases.L1, 0)} W · L2 ${fmt(r.fases.L2, 0)} W · L3 ${fmt(r.fases.L3, 0)} W</p>` : ''}
   </div>
+
+  <div id="plano-slot"></div>
 
   <div class="result">
     <h3>Diagrama unilineal de referencia</h3>

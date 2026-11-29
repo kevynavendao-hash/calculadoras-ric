@@ -5,6 +5,7 @@ import {
   CATEGORIAS_MO, TARIFAS_MO, RECARGOS_DEFECTO, VALOR_HORA_DEFECTO, valorHora, brutoParaLiquido, preciosDesdeTarifas,
 } from './cotizacion.js';
 import { calcularInstalacion } from './instalacion.js';
+import { estimacionDesdeEstado } from './plano.js';
 import { paramsDesdeEstado } from './asistente.js';
 import { generarPDF, nombreArchivo, fechaLarga, sumarDias } from './pdf-cotizacion.js';
 import { esNativo, guardarArchivo, compartirArchivo, abrirExterno } from './nativo.js';
@@ -452,15 +453,17 @@ function editor(app, c, ctx) {
       guardar(); keep(render); msg(`Se agregaron ${pl.items.length} ítems de "${pl.nombre}". Completa los precios.`);
     };
     app.querySelector('#importar').onclick = () => {
-      const est = ctx.state.instalacion;
-      if (!est || !(est.recintos || []).length) { msg('Primero completa un proyecto en "Nueva instalación".'); return; }
-      let r; const pr = paramsDesdeEstado(est);
+      const inst = ctx.state.instalacion;
+      if (!inst || !(inst.recintos || []).length) { msg('Primero completa un proyecto en "Nueva instalación".'); return; }
+      let r; const pr = paramsDesdeEstado(inst);
       try { r = calcularInstalacion(pr); } catch { msg('No se pudo calcular el proyecto de "Nueva instalación". Revísalo.'); return; }
-      const { items, descripcion } = materialesDesdeInstalacion(r, pr, db.tarifas);
+      let plano = null;
+      try { plano = estimacionDesdeEstado(inst, r); } catch (err) { console.error(err); }
+      const { items, descripcion } = materialesDesdeInstalacion(r, pr, db.tarifas, plano);
       c.items.push(...conPrecios(items));
       if (!c.descripcion) c.descripcion = descripcion;
       c.tipoTrabajo = 'Instalación eléctrica nueva';
-      guardar(); keep(render); msg(`Se importaron ${items.length} ítems con cantidades estimadas. La mano de obra usa tus tarifas por punto. Revisa cantidades y completa los precios de materiales.`);
+      guardar(); keep(render); msg(`Se importaron ${items.length} ítems con cantidades estimadas${plano ? ' (cable y canalización según el plano)' : ''}. La mano de obra usa tus tarifas por punto. Revisa cantidades y completa los precios de materiales.`);
     };
     app.querySelector('#tarif').onclick = () => abrirPicker();
     app.querySelector('#pdf').onclick = () => accionPDF('descargar');

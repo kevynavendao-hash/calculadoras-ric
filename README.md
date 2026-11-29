@@ -11,6 +11,12 @@ mínimos por recinto (RIC N°10), demanda (RIC N°03), circuitos con protección
 
 En *Nueva instalación*, junto a los circuitos propuestos, la app dibuja un diagrama unilineal de referencia en SVG (funciona sin internet), con la simbología del anexo 18.3 y la forma del anexo 18.5 del RIC N°18: empalme con medidor e interruptor, puesta a tierra T.P. y T.S., alimentador, protección general, diferenciales, automáticos, sección y ducto de cada circuito y reserva. Se puede guardar o compartir como imagen PNG. Los datos que la app no calcula (poder de ruptura, marcas, tipo de diferencial, valor medido de tierra) quedan indicados para completarlos.
 
+## Plano y recorridos
+
+En *Nueva instalación*, cada recinto acepta ancho y largo (la superficie se calcula sola). Después de calcular, aparece un plano simple con los recintos ubicados en filas. Con el dedo se pueden mover y cambiar de tamaño los recintos, y mover los centros, enchufes, interruptores, equipos con circuito propio y el tablero. Tiene zoom y queda guardado en el teléfono.
+
+Con esas posiciones la app estima, por circuito, los metros de canalización y de cable y el punto más lejano. Los recorridos son en ángulo recto por el cielo desde el tablero (árbol de menor largo), con bajadas a enchufes (0,3 m), interruptores (1,1 m, RIC N°10 5.1.2.4) y equipos, 3 conductores por circuito y 10% extra. Es una aproximación: no incluye el alimentador ni desvíos por vigas o puertas. Si la opción está marcada, *Cotizaciones › Importar desde Nueva instalación* usa estos metros para el cable y la tubería, y el punto más lejano se puede usar como largo de circuito para la caída de tensión. Lógica en `plano.js`, interfaz en `plano-ui.js`.
+
 ## Cotizaciones
 
 Cotizaciones para trabajos domiciliarios, mantenciones y proyectos: datos del instalador (con logo y licencia SEC) y del cliente con validación de RUT, ítems de materiales, mano de obra y otros, descuento, factura con IVA 19% o boleta de honorarios con retención, condiciones, historial con estados, lista de precios propia, plantillas, importación de materiales desde "Nueva instalación" y PDF profesional (jsPDF, licencia MIT, en `vendor/`) para descargar o compartir por WhatsApp. Los datos se guardan solo en el teléfono (localStorage).
@@ -56,6 +62,8 @@ npm test
 - `data.js`: tablas de los pliegos.
 - `calc.js`: funciones de cálculo puras.
 - `instalacion.js`, `asistente.js`: asistente de nueva instalación.
+- `plano.js`, `plano-ui.js`: plano editable y estimación de canalización y cable.
+- `unilineal.js`: diagrama unilineal de referencia.
 - `cotizacion.js`, `cotizaciones.js`, `pdf-cotizacion.js`: cotizaciones y PDF.
 - `app.js`: interfaz.
 - `sw.js`, `manifest.webmanifest`: funcionamiento sin conexión e instalación.
