@@ -11,6 +11,8 @@ mínimos por recinto (RIC N°10), demanda (RIC N°03), circuitos con protección
 
 Cotizaciones para trabajos domiciliarios, mantenciones y proyectos: datos del instalador (con logo y licencia SEC) y del cliente con validación de RUT, ítems de materiales, mano de obra y otros, descuento, factura con IVA 19% o boleta de honorarios con retención, condiciones, historial con estados, lista de precios propia, plantillas, importación de materiales desde "Nueva instalación" y PDF profesional (jsPDF, licencia MIT, en `vendor/`) para descargar o compartir por WhatsApp. Los datos se guardan solo en el teléfono (localStorage).
 
+**Tarifas de mano de obra:** tabla editable con valores de referencia del mercado chileno (2026, solo mano de obra) para visitas y horas, puntos a la vista, embutidos o en tabique, canalización por metro, tableros, mantenciones, reparaciones, puesta a tierra y TE1. Incluye recargos opcionales sobre la mano de obra (altura, urgencia, fin de semana, TE1), una calculadora de valor hora ((ingreso deseado + gastos) ÷ horas facturables, 100 por defecto) y un selector para agregar tarifas a una cotización. Al importar desde "Nueva instalación", la mano de obra se calcula por punto según la canalización. Son valores de referencia, no un arancel.
+
 ## Preguntas RIC
 
 Buscador sin conexión sobre el texto de los pliegos (`ric-index.json`, generado con `tools/indexar.py` desde los PDF con `pdftotext -layout`). Muestra los puntos numerados que responden la pregunta, con pliego y número.

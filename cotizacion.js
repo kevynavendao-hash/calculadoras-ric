@@ -27,6 +27,85 @@ export const CONDICIONES_DEFECTO = [
   'Cualquier trabajo adicional no indicado se cotizará por separado.',
 ].join('\n');
 
+// ---------- Tarifas de mano de obra (valores de referencia, editables) ----------
+// Rangos de mercado en Chile, 2026, solo mano de obra y sin materiales. Fuentes consultadas en noviembre de 2026:
+// cotizaciones publicadas en 2×3 y Cronoshare, tarifas publicadas por empresas de servicios y precios de instalación de Sodimac.
+// No son un arancel: la SEC no fija precios. El "precio" de cada tarifa es el valor sugerido que el usuario ajusta.
+export const CATEGORIAS_MO = {
+  visitas: 'Visitas y horas',
+  puntos: 'Puntos (centro, enchufe o interruptor) y artefactos',
+  canal: 'Canalización y cableado',
+  tableros: 'Tableros y protecciones',
+  mant: 'Mantenciones, reparaciones y puesta a tierra',
+  tramites: 'Trámites y traslados',
+  propias: 'Mis tarifas',
+};
+const tf = (id, cat, desc, unidad, min, max, precio, grupo = 'mo') => ({ id, cat, desc, unidad, min, max, precio, grupo });
+export const TARIFAS_MO = [
+  tf('visita', 'visitas', 'Visita técnica y diagnóstico (incluye la primera hora)', 'un', 20000, 35000, 25000),
+  tf('hora', 'visitas', 'Hora técnica adicional', 'hr', 15000, 25000, 15000),
+  tf('jornada', 'visitas', 'Jornada de trabajo (8 horas)', 'día', 100000, 160000, 120000),
+
+  tf('punto_vista', 'puntos', 'Punto nuevo a la vista (canalización sobrepuesta)', 'un', 12000, 20000, 15000),
+  tf('punto_embutido', 'puntos', 'Punto nuevo embutido en albañilería u hormigón (incluye picado y tapado básico)', 'un', 18000, 30000, 22000),
+  tf('punto_tabique', 'puntos', 'Punto nuevo embutido en tabique (volcanita o madera)', 'un', 15000, 25000, 18000),
+  tf('cambio_artefacto', 'puntos', 'Cambio de enchufe o interruptor existente', 'un', 10000, 20000, 12000),
+  tf('lampara', 'puntos', 'Instalación de lámpara o luminaria en punto existente', 'un', 10000, 25000, 15000),
+  tf('foco_ext', 'puntos', 'Instalación de foco o luminaria exterior', 'un', 12000, 25000, 18000),
+  tf('ventilador', 'puntos', 'Instalación de ventilador de techo', 'un', 20000, 40000, 25000),
+  tf('circ_exclusivo', 'puntos', 'Circuito exclusivo desde el tablero (horno, encimera, termo), hasta 15 m', 'un', 40000, 80000, 50000),
+
+  tf('canal_vista', 'canal', 'Canalización a la vista con tubería o moldura (por metro)', 'm', 3000, 6000, 4500),
+  tf('canal_embutida', 'canal', 'Canalización embutida con picado y tapado (por metro)', 'm', 6000, 12000, 8000),
+  tf('canal_sub', 'canal', 'Canalización subterránea con excavación y relleno (por metro)', 'm', 8000, 15000, 10000),
+  tf('recableado', 'canal', 'Recableado en ducto existente (por metro)', 'm', 2500, 5000, 3500),
+  tf('alimentador', 'canal', 'Tendido de alimentador (por metro)', 'm', 3000, 6000, 4000),
+
+  tf('tablero_armado', 'tableros', 'Armado e instalación de tablero domiciliario', 'un', 40000, 90000, 60000),
+  tf('tablero_cambio', 'tableros', 'Cambio de tablero existente (desmontaje, montaje y traspaso de circuitos)', 'un', 60000, 120000, 80000),
+  tf('proteccion', 'tableros', 'Cambio o instalación de protección (automático o diferencial)', 'un', 10000, 20000, 15000),
+  tf('tablero_normalizar', 'tableros', 'Normalización de tablero (orden, peinetas, rotulación y reapriete)', 'gl', 30000, 60000, 40000),
+
+  tf('mantencion', 'mant', 'Mantención preventiva de instalación domiciliaria', 'gl', 45000, 90000, 60000),
+  tf('mediciones', 'mant', 'Mediciones con informe: aislamiento, puesta a tierra y diferenciales (RIC N°19)', 'gl', 35000, 70000, 45000),
+  tf('falla', 'mant', 'Búsqueda y reparación de falla simple (cortocircuito, fuga a tierra, diferencial que se dispara)', 'gl', 25000, 60000, 35000),
+  tf('puesta_tierra', 'mant', 'Construcción de puesta a tierra con medición', 'un', 40000, 80000, 50000),
+
+  tf('te1', 'tramites', 'Planos y declaración TE1 ante la SEC', 'gl', 70000, 300000, 100000, 'otros'),
+  tf('traslado', 'tramites', 'Traslado fuera de la zona habitual', 'gl', 5000, 15000, 8000, 'otros'),
+];
+
+// Recargos opcionales sobre la mano de obra de una cotización (porcentajes editables)
+export const RECARGOS_DEFECTO = [
+  { id: 'altura', nombre: 'Trabajo en altura o espacios difíciles (entretecho, sobre 3 m, shaft)', pct: 20 },
+  { id: 'urgencia', nombre: 'Urgencia (atención el mismo día)', pct: 30 },
+  { id: 'finde', nombre: 'Fin de semana, festivo o fuera de horario', pct: 25 },
+  { id: 'te1', nombre: 'Trámite TE1 (planos, memoria y declaración ante la SEC)', pct: 25 },
+];
+
+// Valor hora = (ingreso deseado + gastos del mes) / horas facturables al mes
+export const HORAS_FACTURABLES_DEFECTO = 100;
+export const GASTOS_DEFECTO = { vehiculo: 180000, herramientas: 50000, telefono: 30000, otros: 40000 };
+export const VALOR_HORA_DEFECTO = { ingreso: 1200000, ...GASTOS_DEFECTO, horas: HORAS_FACTURABLES_DEFECTO };
+export function valorHora(v = {}) {
+  const n = (x) => Number(x) || 0;
+  const gastos = n(v.vehiculo) + n(v.herramientas) + n(v.telefono) + n(v.otros);
+  const horas = n(v.horas) || HORAS_FACTURABLES_DEFECTO;
+  const hora = Math.round((n(v.ingreso) + gastos) / horas / 100) * 100;
+  return { gastos, horas, hora, jornada: hora * 8, visita: Math.round(hora * 1.5 / 1000) * 1000 };
+}
+// Monto bruto de boleta para recibir "liquido" después de la retención
+export const brutoParaLiquido = (liquido, pct = RETENCION_DEFECTO) => Math.round(liquido / (1 - (Number(pct) || 0) / 100) / 100) * 100;
+
+// Completa precios vacíos de ítems que vienen de una tarifa (campo "tarifa" con el id)
+export function preciosDesdeTarifas(items, tarifas = TARIFAS_MO) {
+  const mapa = new Map(tarifas.map((t) => [t.id, t]));
+  return items.map((i) => {
+    const t = i.tarifa && mapa.get(i.tarifa);
+    return t && (i.precio === '' || i.precio == null) ? { ...i, precio: t.precio } : i;
+  });
+}
+
 // ---------- Utilidades ----------
 export const nuevoId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 export const pesos = (n) => '$ ' + Math.round(n || 0).toLocaleString('es-CL');
@@ -56,7 +135,9 @@ export function totales(c, perfil = {}) {
   const sub = {};
   for (const g of Object.keys(GRUPOS)) sub[g] = 0;
   for (const it of items) sub[it.grupo || 'mat'] += (Number(it.cant) || 0) * (Number(it.precio) || 0);
-  const subtotal = Object.values(sub).reduce((a, b) => a + b, 0);
+  const recargos = (c.recargos || []).map((r) => ({ ...r, monto: Math.round(sub.mo * (Number(r.pct) || 0) / 100) }));
+  const totalRecargos = recargos.reduce((a, r) => a + r.monto, 0);
+  const subtotal = Object.values(sub).reduce((a, b) => a + b, 0) + totalRecargos;
   const pctDesc = Math.min(100, Math.max(0, Number(c.descuento) || 0));
   const descuento = Math.round(subtotal * pctDesc / 100);
   const base = subtotal - descuento;
@@ -64,19 +145,22 @@ export function totales(c, perfil = {}) {
   if (mod === 'factura') {
     const neto = Math.round(base);
     const iva = Math.round(neto * IVA);
-    return { sub, subtotal, pctDesc, descuento, modalidad: mod, neto, iva, total: neto + iva };
+    return { sub, recargos, totalRecargos, subtotal, pctDesc, descuento, modalidad: mod, neto, iva, total: neto + iva };
   }
   if (mod === 'honorarios') {
     const pct = Number(c.retencion ?? perfil.retencion ?? RETENCION_DEFECTO) || 0;
     const bruto = Math.round(base);
     const retencion = Math.round(bruto * pct / 100);
-    return { sub, subtotal, pctDesc, descuento, modalidad: mod, bruto, pctRet: pct, retencion, liquido: bruto - retencion, total: bruto };
+    return { sub, recargos, totalRecargos, subtotal, pctDesc, descuento, modalidad: mod, bruto, pctRet: pct, retencion, liquido: bruto - retencion, total: bruto };
   }
-  return { sub, subtotal, pctDesc, descuento, modalidad: mod, total: Math.round(base) };
+  return { sub, recargos, totalRecargos, subtotal, pctDesc, descuento, modalidad: mod, total: Math.round(base) };
 }
 
 // ---------- Plantillas ----------
 const it = (grupo, desc, unidad = 'un', cant = 1) => ({ grupo, desc, unidad, cant, precio: '' });
+// Ítem tomado de una tarifa de mano de obra (el precio se completa con la tarifa del usuario)
+const tarifaPorId = (id, tarifas = TARIFAS_MO) => tarifas.find((t) => t.id === id) || TARIFAS_MO.find((t) => t.id === id);
+const itT = (id, cant = 1, tarifas) => { const t = tarifaPorId(id, tarifas); return { grupo: t.grupo, desc: t.desc, unidad: t.unidad, cant, precio: '', tarifa: id }; };
 export const PLANTILLAS = {
   mantencion: {
     nombre: 'Mantención preventiva de tablero e instalación',
@@ -89,7 +173,7 @@ export const PLANTILLAS = {
       it('mo', 'Medición de resistencia de puesta a tierra (RIC N°06)', 'gl'),
       it('mo', 'Revisión de temperatura y estado de conductores y protecciones', 'gl'),
       it('mo', 'Informe técnico con resultados y recomendaciones', 'un'),
-      it('otros', 'Traslado', 'gl'),
+      itT('traslado'),
     ],
   },
   enchufe: {
@@ -100,7 +184,7 @@ export const PLANTILLAS = {
       it('mat', 'Conductor 2,5 mm² (fase, neutro y tierra)', 'm', 30),
       it('mat', 'Tubería conduit 20 mm', 'm', 10),
       it('mat', 'Caja de derivación', 'un', 2),
-      it('mo', 'Mano de obra instalación de punto de enchufe', 'un'),
+      itT('punto_embutido'),
     ],
   },
   tablero: {
@@ -113,8 +197,8 @@ export const PLANTILLAS = {
       it('mat', 'Interruptor termomagnético 1P 10 A curva B', 'un', 2),
       it('mat', 'Interruptor termomagnético 1P 16 A curva C', 'un', 2),
       it('mat', 'Terminales, peinetas y rotulación', 'gl'),
-      it('mo', 'Desmontaje de tablero existente y montaje de tablero nuevo', 'gl'),
-      it('mo', 'Pruebas y mediciones de puesta en servicio (RIC N°19)', 'gl'),
+      itT('tablero_cambio'),
+      itT('mediciones'),
     ],
   },
   tierra: {
@@ -125,8 +209,7 @@ export const PLANTILLAS = {
       it('mat', 'Conductor de cobre desnudo o aislado para tierra', 'm', 10),
       it('mat', 'Camarilla de registro (Ø mínimo 160 mm, RIC N°06 5.15)', 'un'),
       it('mat', 'Aditivo mejorador de terreno', 'un'),
-      it('mo', 'Excavación, instalación de electrodo y conexión', 'gl'),
-      it('mo', 'Medición de resistencia de puesta a tierra con telurómetro', 'gl'),
+      itT('puesta_tierra'),
     ],
   },
   te1: {
@@ -157,7 +240,7 @@ export const PLANTILLAS = {
 const fmtS = (s) => String(s).replace('.', ',');
 const red5 = (m) => Math.ceil(m / 5) * 5;
 
-export function materialesDesdeInstalacion(r, p) {
+export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO) {
   const items = [];
   const add = (grupo, desc, unidad, cant) => { if (cant > 0) items.push({ grupo, desc, unidad, cant, precio: '' }); };
   const canal = p.canalizaciones?.[0] || 'embutido';
@@ -204,12 +287,17 @@ export function materialesDesdeInstalacion(r, p) {
   add('mat', 'Puesta a tierra: barra Copperweld, conector y camarilla de registro', 'kit', 1);
   add('mat', 'Fijaciones, terminales, huincha aislante y misceláneos', 'gl', 1);
 
-  // Mano de obra (cantidades orientativas)
-  add('mo', `Mano de obra instalación de ${r.circuitos.length} circuitos (${centros} centros y ${enchufes} enchufes)`, 'gl', 1);
-  add('mo', 'Montaje y conexionado de tablero', 'gl', 1);
-  if (p.largoAlimentador) add('mo', `Tendido de alimentador (${p.largoAlimentador} m)`, 'gl', 1);
-  add('mo', 'Mediciones de puesta en servicio: aislamiento, tierra y diferenciales (RIC N°19)', 'gl', 1);
-  add('otros', 'Planos, memoria y declaración TE1 ante la SEC (RIC N°18)', 'gl', 1);
+  // Mano de obra según tus tarifas (cantidades orientativas). Se cobra por punto: centros, enchufes e interruptores.
+  const T = (id, cant) => { if (cant > 0) items.push(itT(id, cant, tarifas)); };
+  T(canal === 'embutido' ? 'punto_embutido' : 'punto_vista', centros + enchufes + recCentros);
+  T('tablero_armado', 1);
+  if (p.largoAlimentador) {
+    T('alimentador', Math.ceil(p.largoAlimentador));
+    if ((p.canalAlimentador || canal) === 'subterraneo') T('canal_sub', Math.ceil(p.largoAlimentador));
+  }
+  T('puesta_tierra', 1);
+  T('mediciones', 1);
+  T('te1', 1);
 
   const descripcion = `${r.tipoInfo.nombre}: ${r.circuitos.length} circuitos, demanda de ${(r.kWdem).toLocaleString('es-CL', { maximumFractionDigits: 2 })} kW, protección general de ${r.InGeneral ?? '–'} A, según pliegos técnicos RIC.`;
   return { items, descripcion };

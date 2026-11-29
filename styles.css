@@ -93,3 +93,20 @@ textarea{width:100%;font:inherit;font-size:15px;padding:10px 12px;border-radius:
 .logo-prev{max-width:160px;max-height:80px;display:block;margin:4px 0;background:#fff;border-radius:6px;padding:4px}
 .item textarea{font-size:15px;padding:8px 10px;background:var(--card);flex:1}
 .sugs{display:flex;flex-wrap:wrap;gap:5px;margin:-2px 0 6px}.sugs:empty{display:none}
+.tar-link{border-color:#5b3a8c}.tar-link b{display:block;color:var(--ink)}.tar-link small{display:block;color:var(--mute);font-size:13px;margin-top:4px}
+.ref{display:block;color:var(--mute);font-size:12.5px;margin:-2px 0 6px}
+.rec .g2 label span{display:block;font-size:12px;font-weight:600;margin-bottom:3px;color:var(--mute)}
+.rec .g2 input,.rec .g2 select{font-size:15px;padding:8px}
+.rec textarea{font-size:15px;padding:8px 10px;flex:1}
+.field.pct{margin:4px 0 0}.field.pct input{max-width:120px}
+.guia summary{cursor:pointer;padding:8px 0;font-size:15px}
+.recq{border:1px dashed var(--line);border-radius:12px;padding:8px 10px;margin:8px 0}.recq .chk{font-size:14px;align-items:flex-start}.recq .chk input{flex:none;margin-top:1px}
+.picker{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:4px 0 10px;background:var(--bg)}
+.picker details{border-top:1px solid var(--line)}.picker summary{cursor:pointer;font-weight:600;font-size:14.5px;padding:9px 0}
+.pk{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px dashed var(--line)}
+.pk-d{flex:1;font-size:14px}.pk-d small{display:block;color:var(--mute);font-size:12.5px}
+.step{display:flex;align-items:center;gap:4px;flex:none}
+.step button{width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;font-weight:700;line-height:1;cursor:pointer}
+.step input{width:46px;text-align:center;font-size:15px;padding:6px 2px}
+#pkadd:disabled{opacity:.5}
+.g2.gastos{align-items:end}

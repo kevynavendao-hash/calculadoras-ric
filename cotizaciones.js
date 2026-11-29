@@ -2,6 +2,7 @@
 import {
   GRUPOS, UNIDADES, TIPOS_TRABAJO, ESTADOS, MODALIDADES, PLANTILLAS, CONDICIONES_DEFECTO, RETENCION_DEFECTO,
   totales, pesos, validarRut, formatearRut, nuevaCotizacion, nuevoId, materialesDesdeInstalacion, aplicarPrecios,
+  CATEGORIAS_MO, TARIFAS_MO, RECARGOS_DEFECTO, VALOR_HORA_DEFECTO, valorHora, brutoParaLiquido, preciosDesdeTarifas,
 } from './cotizacion.js';
 import { calcularInstalacion } from './instalacion.js';
 import { paramsDesdeEstado } from './asistente.js';
@@ -21,19 +22,38 @@ const miles = (n) => (n === '' || n == null ? '' : Number(n).toLocaleString('es-
 function cargar() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
-let db = cargar();
-db.perfil ??= { siguiente: 1, validez: 15, modalidad: 'factura', retencion: RETENCION_DEFECTO, condiciones: CONDICIONES_DEFECTO };
-db.cotizaciones ??= [];
-db.precios ??= [];
+let db = iniciar(cargar());
+function iniciar(d) {
+  d.perfil ??= { siguiente: 1, validez: 15, modalidad: 'factura', retencion: RETENCION_DEFECTO, condiciones: CONDICIONES_DEFECTO };
+  d.cotizaciones ??= [];
+  d.precios ??= [];
+  d.tarifas ??= structuredClone(TARIFAS_MO);
+  d.recargos ??= structuredClone(RECARGOS_DEFECTO);
+  d.valorHora ??= { ...VALOR_HORA_DEFECTO };
+  return d;
+}
+// Precios de tu lista y de tus tarifas, para sugerir al escribir un ítem (tu lista tiene prioridad)
+function fuentes() {
+  const vistos = new Set(); const out = [];
+  for (const x of [...db.precios, ...db.tarifas.map((t) => ({ desc: t.desc, unidad: t.unidad, precio: t.precio, grupo: t.grupo || 'mo', tarifa: t.id }))]) {
+    const k = String(x.desc || '').trim().toLowerCase();
+    if (!k || vistos.has(k)) continue; vistos.add(k); out.push(x);
+  }
+  return out;
+}
+const conPrecios = (items) => aplicarPrecios(preciosDesdeTarifas(items, db.tarifas), db.precios);
+// A dónde vuelve el botón ‹ desde "Tarifas de mano de obra" si se abrió desde una cotización
+let volver = null;
+export const destinoAtras = () => { const v = volver; volver = null; return v || '#/cotizaciones'; };
 const guardar = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { alert('No hay espacio para guardar. Prueba con un logo más liviano.'); } };
 
 export function rutaCotizaciones(app, sub, ctx) {
-  db = cargar();
-  db.perfil ??= { siguiente: 1, validez: 15, modalidad: 'factura', retencion: RETENCION_DEFECTO, condiciones: CONDICIONES_DEFECTO };
-  db.cotizaciones ??= []; db.precios ??= [];
+  db = iniciar(cargar());
+  if (sub !== 'tarifas') volver = null;
   if (!sub) return lista(app, ctx);
   if (sub === 'perfil') return perfil(app, ctx);
   if (sub === 'precios') return precios(app, ctx);
+  if (sub === 'tarifas') return tarifas(app, ctx);
   const c = db.cotizaciones.find((x) => x.id === sub);
   if (!c) { location.hash = '#/cotizaciones'; return; }
   return editor(app, c, ctx);
@@ -49,6 +69,7 @@ function lista(app, ctx) {
     ${sinPerfil ? '<p class="example">Primero completa <b>Mis datos</b> (nombre, RUT, licencia SEC, contacto y logo). Aparecerán en todas tus cotizaciones.</p>' : ''}
     <div class="actions"><button type="button" id="nueva">+ Nueva cotización</button></div>
     <div class="actions"><a class="btn ghost" href="#/cotizaciones/perfil">Mis datos</a><a class="btn ghost" href="#/cotizaciones/precios">Mi lista de precios (${db.precios.length})</a></div>
+    <a class="result cot tar-link" href="#/cotizaciones/tarifas"><b>💲 Tarifas de mano de obra y valor hora</b><small>Precios de referencia para puntos embutidos o a la vista, tableros, visitas, mantenciones y reparaciones, recargos, y cuánto cobrar por hora.</small></a>
     <section class="cotiz-lista">
       ${cs.length ? cs.map((c) => {
         const tot = totales(c, p);
@@ -139,7 +160,7 @@ function precios(app, ctx) {
         <label><span>Precio neto $</span><input data-k="precio" inputmode="numeric" value="${miles(x.precio)}"></label>
       </div></div>`).join('');
   app.innerHTML = `<form class="calc" autocomplete="off">
-      <p class="note">Guarda aquí tus precios de materiales y mano de obra. Al escribir un ítem en una cotización, la app te los sugiere y completa el precio.</p>
+      <p class="note">Guarda aquí tus precios de materiales y mano de obra. Al escribir un ítem en una cotización, la app te los sugiere y completa el precio. Los precios de mano de obra por punto, visita u hora están en <a href="#/cotizaciones/tarifas">Tarifas de mano de obra</a>.</p>
       ${filas || '<p class="placeholder">Tu lista está vacía. También puedes guardar los precios desde una cotización.</p>'}
       <button type="button" class="add" id="addp">+ Agregar precio</button>
     </form>`;
@@ -153,6 +174,118 @@ function precios(app, ctx) {
     if (e.target.matches('[data-del]')) { db.precios.splice(e.target.closest('[data-i]').dataset.i, 1); guardar(); precios(app, ctx); }
   });
   app.querySelector('#addp').onclick = () => { db.precios.push({ desc: '', unidad: 'un', precio: '', grupo: 'mat' }); guardar(); precios(app, ctx); };
+}
+
+// ---------- Tarifas de mano de obra, recargos y valor hora ----------
+const rango = (t) => (t.min || t.max ? `${pesos(t.min)} a ${pesos(t.max)}` : '');
+const pct = (n) => String(n ?? '').replace('.', ',');
+
+function tarifas(app, ctx) {
+  ctx.setTitle('Tarifas de mano de obra');
+  const v = db.valorHora;
+  const filaT = (t, i) => {
+    const fuera = t.min && t.max && t.precio !== '' && (t.precio < t.min * 0.7 || t.precio > t.max * 1.5);
+    return `<div class="rec" data-t="${i}">
+      <div class="rec-h"><textarea data-k="desc" rows="${Math.min(3, Math.max(1, Math.ceil(String(t.desc || '').length / 38)))}" placeholder="Trabajo">${esc(t.desc)}</textarea><button type="button" class="del" data-del aria-label="Quitar">✕</button></div>
+      ${rango(t) ? `<small class="ref">Referencia de mercado: ${rango(t)} por ${esc(t.unidad)}</small>` : ''}
+      <div class="g2">
+        <label><span>Unidad</span><select data-k="unidad">${UNIDADES.map((u) => `<option ${t.unidad === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+        <label><span>Mi precio $</span><input data-k="precio" inputmode="numeric" value="${miles(t.precio)}"></label>
+      </div>
+      ${fuera ? '<small class="warn-s">Muy lejos del rango de referencia: revisa que esté bien escrito.</small>' : ''}
+    </div>`;
+  };
+  const cats = Object.entries(CATEGORIAS_MO).map(([ck, cn]) => {
+    const ts = db.tarifas.map((t, i) => [t, i]).filter(([t]) => (CATEGORIAS_MO[t.cat] ? t.cat : 'propias') === ck);
+    if (!ts.length && ck !== 'propias') return '';
+    return `<h3>${cn}</h3>${ts.map(([t, i]) => filaT(t, i)).join('')}${ck === 'propias' ? '<button type="button" class="add" id="addt">+ Agregar tarifa propia</button>' : ''}`;
+  }).join('');
+  const gIn = (k, l) => `<label><span>${l}</span><input data-v="${k}" inputmode="numeric" value="${miles(v[k])}"></label>`;
+
+  app.innerHTML = `<form class="calc wiz" autocomplete="off">
+    <p class="example">Valores de referencia del mercado en Chile (2026), <b>solo mano de obra, sin materiales</b>. No son un arancel oficial: la SEC no fija precios. Ajusta <b>Mi precio</b> según tu zona, tu experiencia y lo que realmente te demoras. Se guarda en este teléfono.</p>
+
+    <details class="guia" open><summary><b>¿Cuánto cobrar por hora?</b></summary>
+      <p class="note">Valor hora = (lo que quieres ganar al mes + tus gastos del mes) ÷ horas que realmente cobras al mes.</p>
+      <label class="field"><span>Lo que quieres ganar al mes, para ti ($)</span><input data-v="ingreso" inputmode="numeric" value="${miles(v.ingreso)}"></label>
+      <div class="field"><span>Gastos del mes ($)</span>
+        <div class="g2 gastos">${gIn('vehiculo', 'Vehículo, combustible y TAG')}${gIn('herramientas', 'Herramientas e instrumentos')}${gIn('telefono', 'Teléfono e internet')}${gIn('otros', 'Contador, seguros, publicidad')}</div>
+      </div>
+      <label class="field"><span>Horas facturables al mes</span><input data-v="horas" inputmode="numeric" value="${miles(v.horas)}">
+        <small>100 es una meta realista al empezar. Un mes tiene unas 180 horas hábiles, pero parte se va en traslados, compras de materiales, cotizar y trámites, y esas horas no las paga nadie.</small></label>
+      <div id="vh" class="result"></div>
+      <div class="actions"><button type="button" id="aplicarvh">Usar en mi hora técnica, visita y jornada</button></div>
+    </details>
+
+    <details class="guia"><summary><b>Consejos para cobrar</b></summary><ul class="small">
+      <li><b>Cobra siempre la visita.</b> Incluye traslado y diagnóstico. Si el cliente acepta el trabajo, puedes descontarla del total.</li>
+      <li><b>Embutido cuesta más que a la vista:</b> hay que picar, pasar la tubería, tapar y limpiar. En tabique de volcanita o madera queda entre medio.</li>
+      <li><b>Instalaciones nuevas, por punto</b> (cada centro, enchufe o interruptor). <b>Fallas, por hora</b>, porque no sabes cuánto demorarás: cobra la visita y cada hora adicional.</li>
+      <li><b>Compara con tu valor hora:</b> si un punto embutido te toma 1,5 horas y tu hora vale $ 15.000, el punto no debería bajar de $ 22.500.</li>
+      <li><b>El TE1 va en una línea aparte.</b> Ante la SEC, quien declara es el responsable de la instalación, y ese trabajo de oficina se cobra.</li>
+      <li><b>Los recargos se avisan antes de ir</b>, no al llegar: altura, urgencia o fin de semana.</li>
+      <li>Revisa si el trabajo cabe en tu clase de licencia SEC. Si no cabe, el precio debe incluir a quien sí puede firmarlo.</li>
+    </ul></details>
+
+    <h3>Recargos sobre la mano de obra</h3>
+    <p class="note">Los activas en cada cotización y se suman como porcentaje del subtotal de mano de obra.</p>
+    ${db.recargos.map((r, i) => `<div class="rec" data-r="${i}">
+      <div class="rec-h"><textarea data-k="nombre" rows="${Math.min(3, Math.max(1, Math.ceil(String(r.nombre || '').length / 38)))}" placeholder="Recargo">${esc(r.nombre)}</textarea><button type="button" class="del" data-delr aria-label="Quitar">✕</button></div>
+      <label class="field pct"><span>Porcentaje (%)</span><input data-k="pct" inputmode="decimal" value="${pct(r.pct)}"></label></div>`).join('')}
+    <button type="button" class="add" id="addr">+ Agregar recargo</button>
+
+    ${cats}
+    <div class="actions"><button type="button" id="reset" class="ghost">Restablecer valores de referencia</button></div>
+    <p id="msg" class="note"></p>
+  </form>`;
+
+  const msg = (s) => { app.querySelector('#msg').textContent = s; };
+  const keep = (fn) => { const y = window.scrollY; fn(); window.scrollTo(0, y); };
+  const pintarVH = () => {
+    const r = valorHora(v);
+    const ret = db.perfil.retencion ?? RETENCION_DEFECTO;
+    app.querySelector('#vh').innerHTML = `<table class="kv">
+      <tr><td>Gastos del mes</td><td>${pesos(r.gastos)}</td></tr>
+      <tr><td>Visita mínima (1,5 h)</td><td>${pesos(r.visita)}</td></tr>
+      <tr><td>Jornada (8 h)</td><td>${pesos(r.jornada)}</td></tr></table>
+      <div class="big">${pesos(r.hora)} por hora</div>
+      <p class="note">Si emites boleta de honorarios y quieres recibir ${pesos(r.hora)} líquidos por hora, cobra ${pesos(brutoParaLiquido(r.hora, ret))} brutos (retención de ${pct(ret)}%). La retención no se pierde: con ella pagas tus cotizaciones de salud y previsión en la Operación Renta.</p>`;
+  };
+  pintarVH();
+
+  const form = app.querySelector('form');
+  form.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.dataset.v) { v[el.dataset.v] = numCLP(el.value); guardar(); pintarVH(); return; }
+    const k = el.dataset.k; if (!k) return;
+    const rt = el.closest('[data-t]'); const rr = el.closest('[data-r]');
+    if (rt) { const t = db.tarifas[rt.dataset.t]; t[k] = k === 'precio' ? numCLP(el.value) : el.value; }
+    else if (rr) { const r = db.recargos[rr.dataset.r]; r[k] = k === 'pct' ? numDec(el.value) : el.value; }
+    guardar();
+  });
+  form.addEventListener('change', (e) => {
+    const el = e.target;
+    if (el.dataset.v || el.dataset.k === 'precio') el.value = miles(numCLP(el.value));
+  });
+  form.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.matches('[data-del]')) { db.tarifas.splice(b.closest('[data-t]').dataset.t, 1); guardar(); keep(() => tarifas(app, ctx)); }
+    if (b.matches('[data-delr]')) { db.recargos.splice(b.closest('[data-r]').dataset.r, 1); guardar(); keep(() => tarifas(app, ctx)); }
+  });
+  app.querySelector('#addt').onclick = () => { db.tarifas.push({ id: 'p_' + nuevoId(), cat: 'propias', desc: '', unidad: 'un', min: '', max: '', precio: '', grupo: 'mo' }); guardar(); keep(() => tarifas(app, ctx)); };
+  app.querySelector('#addr').onclick = () => { db.recargos.push({ id: 'r_' + nuevoId(), nombre: '', pct: 20 }); guardar(); keep(() => tarifas(app, ctx)); };
+  app.querySelector('#aplicarvh').onclick = () => {
+    const r = valorHora(v);
+    const set = (id, precio) => { const t = db.tarifas.find((x) => x.id === id); if (t) t.precio = precio; };
+    set('hora', r.hora); set('visita', r.visita); set('jornada', r.jornada); guardar();
+    keep(() => tarifas(app, ctx));
+    msg(`Listo: hora técnica ${pesos(r.hora)}, visita ${pesos(r.visita)} y jornada ${pesos(r.jornada)}.`);
+  };
+  app.querySelector('#reset').onclick = () => {
+    if (!confirm('¿Volver a los valores de referencia? Se reemplazan tus precios de la tabla y tus recargos. Tus tarifas propias se mantienen.')) return;
+    db.tarifas = [...structuredClone(TARIFAS_MO), ...db.tarifas.filter((t) => !TARIFAS_MO.some((d) => d.id === t.id) && String(t.id).startsWith('p_'))];
+    db.recargos = structuredClone(RECARGOS_DEFECTO); guardar(); tarifas(app, ctx);
+  };
 }
 
 // ---------- Editor ----------
@@ -172,7 +305,16 @@ function editor(app, c, ctx) {
   const grupoHTML = (g) => {
     const its = c.items.map((i, idx) => [i, idx]).filter(([i]) => (i.grupo || 'mat') === g);
     return `<h3>${GRUPOS[g]}</h3>${its.map(([i, idx]) => itemHTML(i, idx)).join('')}
-      <button type="button" class="add" data-add="${g}">+ Agregar ${g === 'mat' ? 'material' : g === 'mo' ? 'mano de obra' : 'ítem'}</button>`;
+      <button type="button" class="add" data-add="${g}">+ Agregar ${g === 'mat' ? 'material' : g === 'mo' ? 'mano de obra' : 'ítem'}</button>
+      ${g === 'mo' ? recargosHTML() : ''}`;
+  };
+  c.recargos ??= [];
+  const recargosHTML = () => {
+    const lista = [...db.recargos, ...c.recargos.filter((r) => !db.recargos.some((x) => x.id === r.id))];
+    if (!lista.length) return '';
+    return `<div class="recq"><b>Recargos sobre la mano de obra</b>
+      ${lista.map((r) => { const on = c.recargos.find((x) => x.id === r.id); return `<label class="chk"><input type="checkbox" data-rec="${esc(r.id)}" ${on ? 'checked' : ''}> ${esc(r.nombre || 'Recargo')} (+${pct((on || r).pct)}%)</label>`; }).join('')}
+      <small class="min">Se calculan sobre el subtotal de mano de obra. Cambia los porcentajes en Tarifas de mano de obra.</small></div>`;
   };
   const cl = c.cliente;
   const cIn = (k, l, extra = '') => `<label class="field"><span>${l}</span><input data-c="${k}" value="${esc(cl[k])}" ${extra}></label>`;
@@ -199,6 +341,8 @@ function editor(app, c, ctx) {
         <button type="button" id="addplant">Agregar</button>
       </div>
       <button type="button" class="add" id="importar">⬇ Importar materiales de "Nueva instalación"</button>
+      <button type="button" class="add" id="tarif">🛠 Agregar mano de obra desde mis tarifas</button>
+      <div id="picker"></div>
       ${Object.keys(GRUPOS).map(grupoHTML).join('')}
       <h3>Totales</h3>
       <div class="g2">
@@ -226,7 +370,8 @@ function editor(app, c, ctx) {
   const pintarTotales = () => {
     const t = totales(c, p);
     const fila = (a, b, cls = '') => `<tr class="${cls}"><td>${a}</td><td>${b}</td></tr>`;
-    let h = Object.entries(GRUPOS).map(([g, n]) => (t.sub[g] ? fila(n.split(' (')[0], pesos(t.sub[g])) : '')).join('');
+    let h = Object.entries(GRUPOS).map(([g, n]) => (t.sub[g] ? fila(n.split(' (')[0], pesos(t.sub[g])) : '')
+      + (g === 'mo' ? t.recargos.filter((r) => r.monto).map((r) => fila(`Recargo ${esc(String(r.nombre).split(' (')[0].toLowerCase())} (${pct(r.pct)}%)`, pesos(r.monto))).join('') : '')).join('');
     h += fila('Subtotal', pesos(t.subtotal));
     if (t.descuento) h += fila(`Descuento ${String(t.pctDesc).replace('.', ',')}%`, `- ${pesos(t.descuento)}`);
     if (t.modalidad === 'factura') h += fila('Neto', pesos(t.neto)) + fila('IVA 19%', pesos(t.iva));
@@ -259,8 +404,9 @@ function editor(app, c, ctx) {
         if (k === 'desc') {
           el.rows = Math.min(4, Math.max(1, Math.ceil(el.value.length / 34)));
           const q = el.value.trim().toLowerCase();
-          const ms = q.length < 2 ? [] : db.precios.filter((x) => x.desc && x.desc.toLowerCase().includes(q) && x.desc.toLowerCase() !== q).slice(0, 4);
-          row.querySelector('.sugs').innerHTML = ms.map((x) => `<button type="button" class="chip" data-sug="${db.precios.indexOf(x)}">${esc(x.desc)} · ${pesos(x.precio)}/${esc(x.unidad)}</button>`).join('');
+          const fs = fuentes();
+          const ms = q.length < 2 ? [] : fs.filter((x) => x.desc.toLowerCase().includes(q) && x.desc.toLowerCase() !== q).slice(0, 4);
+          row.querySelector('.sugs').innerHTML = ms.map((x) => `<button type="button" class="chip" data-sug="${fs.indexOf(x)}">${esc(x.desc)} · ${pesos(x.precio)}/${esc(x.unidad)}</button>`).join('');
         }
         row.querySelector('.it-tot').textContent = pesos((Number(it.cant) || 0) * (Number(it.precio) || 0));
         pintarTotales();
@@ -270,20 +416,27 @@ function editor(app, c, ctx) {
     form.addEventListener('change', (e) => {
       const el = e.target;
       if (el.tagName === 'SELECT' && el.dataset.q) { c[el.dataset.q] = el.value; guardar(); pintarTotales(); return; }
+      if (el.dataset.rec !== undefined) {
+        const id = el.dataset.rec;
+        if (el.checked) { const r = db.recargos.find((x) => x.id === id); if (r && !c.recargos.some((x) => x.id === id)) c.recargos.push({ id, nombre: r.nombre, pct: Number(r.pct) || 0 }); }
+        else c.recargos = c.recargos.filter((x) => x.id !== id);
+        guardar(); pintarTotales(); return;
+      }
       if (el.dataset.k === 'unidad') { c.items[el.closest('[data-i]').dataset.i].unidad = el.value; guardar(); return; }
       if (el.dataset.k === 'precio') { el.value = miles(numCLP(el.value)); return; }
       if (el.dataset.k === 'desc') {
         const it = c.items[el.closest('[data-i]').dataset.i];
-        const m = db.precios.find((x) => x.desc.trim().toLowerCase() === el.value.trim().toLowerCase());
-        if (m) { if (it.precio === '' || it.precio == null) it.precio = m.precio; it.unidad = m.unidad || it.unidad; if (it.cant === '' || it.cant == null) it.cant = 1; guardar(); keep(render); }
+        const m = fuentes().find((x) => x.desc.trim().toLowerCase() === el.value.trim().toLowerCase());
+        if (m) { if (it.precio === '' || it.precio == null) it.precio = m.precio; if (m.tarifa) it.tarifa = m.tarifa; it.unidad = m.unidad || it.unidad; if (it.cant === '' || it.cant == null) it.cant = 1; guardar(); keep(render); }
       }
       if (el.dataset.c === 'rut' && validarRut(el.value)) { cl.rut = formatearRut(el.value); el.value = cl.rut; guardar(); }
     });
     form.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.sug) {
-        const x = db.precios[b.dataset.sug]; const it = c.items[b.closest('[data-i]').dataset.i];
+        const x = fuentes()[b.dataset.sug]; const it = c.items[b.closest('[data-i]').dataset.i];
         Object.assign(it, { desc: x.desc, unidad: x.unidad || it.unidad, precio: x.precio, grupo: it.grupo });
+        if (x.tarifa) it.tarifa = x.tarifa; else delete it.tarifa;
         if (it.cant === '' || it.cant == null) it.cant = 1;
         guardar(); keep(render); return;
       }
@@ -293,7 +446,7 @@ function editor(app, c, ctx) {
     app.querySelector('#addplant').onclick = () => {
       const k = app.querySelector('#plant').value; if (!k) return;
       const pl = PLANTILLAS[k];
-      c.items.push(...aplicarPrecios(structuredClone(pl.items), db.precios));
+      c.items.push(...conPrecios(structuredClone(pl.items)));
       if (!c.descripcion) c.descripcion = pl.descripcion;
       guardar(); keep(render); msg(`Se agregaron ${pl.items.length} ítems de "${pl.nombre}". Completa los precios.`);
     };
@@ -302,12 +455,13 @@ function editor(app, c, ctx) {
       if (!est || !(est.recintos || []).length) { msg('Primero completa un proyecto en "Nueva instalación".'); return; }
       let r; const pr = paramsDesdeEstado(est);
       try { r = calcularInstalacion(pr); } catch { msg('No se pudo calcular el proyecto de "Nueva instalación". Revísalo.'); return; }
-      const { items, descripcion } = materialesDesdeInstalacion(r, pr);
-      c.items.push(...aplicarPrecios(items, db.precios));
+      const { items, descripcion } = materialesDesdeInstalacion(r, pr, db.tarifas);
+      c.items.push(...conPrecios(items));
       if (!c.descripcion) c.descripcion = descripcion;
       c.tipoTrabajo = 'Instalación eléctrica nueva';
-      guardar(); keep(render); msg(`Se importaron ${items.length} ítems con cantidades estimadas. Revísalas y completa los precios.`);
+      guardar(); keep(render); msg(`Se importaron ${items.length} ítems con cantidades estimadas. La mano de obra usa tus tarifas por punto. Revisa cantidades y completa los precios de materiales.`);
     };
+    app.querySelector('#tarif').onclick = () => abrirPicker();
     app.querySelector('#pdf').onclick = () => accionPDF('descargar');
     app.querySelector('#share').onclick = () => accionPDF('compartir');
     app.querySelector('#wsp').onclick = () => {
@@ -325,11 +479,13 @@ function editor(app, c, ctx) {
       let n = 0;
       for (const i of c.items) {
         if (!i.desc || i.precio === '' || i.precio == null) continue;
+        const t = i.tarifa && db.tarifas.find((x) => x.id === i.tarifa);
+        if (t) { t.precio = i.precio; n++; continue; }
         const m = db.precios.find((x) => x.desc.trim().toLowerCase() === i.desc.trim().toLowerCase());
         if (m) Object.assign(m, { precio: i.precio, unidad: i.unidad, grupo: i.grupo }); else db.precios.push({ desc: i.desc, unidad: i.unidad, precio: i.precio, grupo: i.grupo });
         n++;
       }
-      guardar(); msg(`${n} precio${n === 1 ? '' : 's'} guardado${n === 1 ? '' : 's'} en tu lista.`);
+      guardar(); msg(`${n} precio${n === 1 ? '' : 's'} guardado${n === 1 ? '' : 's'} en tu lista y tus tarifas.`);
     };
     app.querySelector('#dup').onclick = () => {
       const d = { ...structuredClone(c), id: nuevoId(), numero: String(db.perfil.siguiente || 1).padStart(4, '0'), fecha: new Date().toISOString().slice(0, 10), estado: 'borrador' };
@@ -339,6 +495,56 @@ function editor(app, c, ctx) {
     app.querySelector('#del').onclick = () => {
       if (!confirm(`¿Eliminar la cotización N° ${c.numero}? No se puede deshacer.`)) return;
       db.cotizaciones = db.cotizaciones.filter((x) => x.id !== c.id); guardar(); location.hash = '#/cotizaciones';
+    };
+  }
+
+
+  // Selector de tarifas de mano de obra: elige cantidades y agrégalas a la cotización
+  function abrirPicker() {
+    const box = app.querySelector('#picker');
+    if (box.innerHTML) { box.innerHTML = ''; return; }
+    const sel = {};
+    const cats = Object.entries(CATEGORIAS_MO).map(([ck, cn], n) => {
+      const ts = db.tarifas.map((t, i) => [t, i]).filter(([t]) => t.desc && (CATEGORIAS_MO[t.cat] ? t.cat : 'propias') === ck);
+      if (!ts.length) return '';
+      return `<details ${n < 2 ? 'open' : ''}><summary>${cn}</summary>${ts.map(([t, i]) => `<div class="pk" data-pk="${i}">
+        <div class="pk-d">${esc(t.desc)}<small>${t.precio === '' ? 'Sin precio' : `${pesos(t.precio)} / ${esc(t.unidad)}`}</small></div>
+        <div class="step"><button type="button" data-pm="-1" aria-label="Menos">−</button><input data-pq inputmode="decimal" placeholder="0"><button type="button" data-pm="1" aria-label="Más">+</button></div>
+      </div>`).join('')}</details>`;
+    }).join('');
+    box.innerHTML = `<div class="picker">
+      <p class="note">Elige cuántos de cada uno. Los precios vienen de tus tarifas y puedes cambiarlos después en cada ítem. <a href="#/cotizaciones/tarifas" id="edtar">Editar mis tarifas</a></p>
+      ${cats}
+      <div class="actions"><button type="button" id="pkadd" disabled>Agregar</button><button type="button" id="pkcerrar" class="ghost">Cerrar</button></div>
+    </div>`;
+    const btn = box.querySelector('#pkadd');
+    const pintar = () => {
+      const ks = Object.keys(sel).filter((k) => sel[k] > 0);
+      const tot = ks.reduce((a, k) => a + sel[k] * (Number(db.tarifas[k].precio) || 0), 0);
+      btn.disabled = !ks.length;
+      btn.textContent = ks.length ? `Agregar ${ks.length} ítem${ks.length > 1 ? 's' : ''} · ${pesos(tot)}` : 'Agregar';
+    };
+    box.querySelector('#edtar').onclick = () => { volver = `#/cotizaciones/${c.id}`; };
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-pm]'); if (!b) return;
+      const row = b.closest('[data-pk]'); const k = row.dataset.pk; const inp = row.querySelector('[data-pq]');
+      sel[k] = Math.max(0, (Number(sel[k]) || 0) + Number(b.dataset.pm));
+      inp.value = sel[k] ? String(sel[k]).replace('.', ',') : ''; pintar();
+    });
+    box.addEventListener('input', (e) => {
+      if (e.target.dataset.pq === undefined) return;
+      e.stopPropagation();
+      sel[e.target.closest('[data-pk]').dataset.pk] = Math.max(0, Number(numDec(e.target.value)) || 0); pintar();
+    });
+    box.querySelector('#pkcerrar').onclick = () => { box.innerHTML = ''; };
+    btn.onclick = () => {
+      let n = 0;
+      for (const [k, q] of Object.entries(sel)) {
+        if (!(q > 0)) continue;
+        const t = db.tarifas[k];
+        c.items.push({ grupo: t.grupo || 'mo', desc: t.desc, unidad: t.unidad, cant: q, precio: t.precio, tarifa: t.id }); n++;
+      }
+      guardar(); keep(render); msg(`Se agregaron ${n} ítem${n > 1 ? 's' : ''} de mano de obra desde tus tarifas.`);
     };
   }
 

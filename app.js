@@ -3,7 +3,7 @@ import * as D from './data.js';
 import { vistaAsistente } from './asistente.js';
 import { vistaBuscador } from './buscador.js';
 import { guiaMedicion, NOTA_RIC_MEDICION } from './medicion.js';
-import { rutaCotizaciones } from './cotizaciones.js';
+import { rutaCotizaciones, destinoAtras } from './cotizaciones.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -461,7 +461,7 @@ function route() {
   window.scrollTo(0, 0);
 }
 
-$('#back').onclick = () => { location.hash = location.hash.startsWith('#/cotizaciones/') ? '#/cotizaciones' : ''; };
+$('#back').onclick = () => { location.hash = location.hash.startsWith('#/cotizaciones/') ? destinoAtras() : ''; };
 window.addEventListener('hashchange', route);
 route();
 

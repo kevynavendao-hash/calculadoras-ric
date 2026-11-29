@@ -147,10 +147,23 @@ export async function generarPDF(c, perfil = {}) {
       y += h;
       doc.setDrawColor(...LINEA); doc.setLineWidth(0.2); doc.line(M, y, W - M, y);
     }
+    const recs = g === 'mo' ? tot.recargos.filter((r) => r.monto) : [];
+    for (const r of recs) {
+      const ls = lineas(`Recargo: ${r.nombre} (${String(r.pct).replace('.', ',')}% sobre la mano de obra)`, DESC_W);
+      const h = Math.max(6, ls.length * 3.8 + 2.4);
+      salto(h);
+      doc.setFont('helvetica', 'italic'); doc.setTextColor(30); doc.setFontSize(8.5);
+      texto(ls, col.desc, y + 4.2);
+      texto('%', col.unid, y + 4.2);
+      texto(String(r.pct).replace('.', ','), col.cant, y + 4.2, { align: 'right' });
+      texto(pesos(r.monto), col.tot, y + 4.2, { align: 'right' });
+      y += h;
+      doc.setDrawColor(...LINEA); doc.setLineWidth(0.2); doc.line(M, y, W - M, y);
+    }
     salto(6);
     doc.setFont('helvetica', 'bold'); doc.setTextColor(30); doc.setFontSize(8.5);
     texto(`Subtotal ${nombre.split(' (')[0].toLowerCase()}`, col.pu, y + 4.2, { align: 'right' });
-    texto(pesos(tot.sub[g]), col.tot, y + 4.2, { align: 'right' }); y += 8;
+    texto(pesos(tot.sub[g] + recs.reduce((a, r) => a + r.monto, 0)), col.tot, y + 4.2, { align: 'right' }); y += 8;
   }
 
   // ---------- Totales ----------
