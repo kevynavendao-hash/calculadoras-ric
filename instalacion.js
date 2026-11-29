@@ -314,16 +314,22 @@ export function calcularInstalacion(p) {
   }
 
   // Diferenciales: máximo 3 circuitos por diferencial (RIC N°10, 5.1.3.7)
+  // En trifásico se agrupan por fase, para que cada diferencial bipolar quede en una sola fase.
   const DIFS = [25, 40, 63, 80, 100];
   const diferenciales = [];
-  const pendientes = [...circuitos];
+  const pendientes = tri ? ['L1', 'L2', 'L3'].flatMap((f) => circuitos.filter((c) => c.fase === f)).concat(circuitos.filter((c) => !c.fase)) : [...circuitos];
   while (pendientes.length) {
-    let grupo = pendientes.splice(0, 3);
+    const fase = pendientes[0].fase;
+    const n = pendientes.slice(0, 3).filter((c) => c.fase === fase).length;
+    let grupo = pendientes.splice(0, n);
     const req = (g) => Math.min(g.reduce((a, c) => a + c.In, 0), InGeneral ?? Infinity);
     while (grupo.length > 1 && !DIFS.find((d) => d >= req(grupo))) pendientes.unshift(grupo.pop());
     const In = DIFS.find((d) => d >= req(grupo)) ?? 100;
-    diferenciales.push({ In, sens: 30, polos: tri && grupo.some((c) => c.trifasico) ? 4 : 2, circuitos: grupo });
+    diferenciales.push({ In, sens: 30, polos: tri && (grupo.some((c) => c.trifasico) || new Set(grupo.map((c) => c.fase)).size > 1) ? 4 : 2, fase: tri ? fase : undefined, circuitos: grupo });
   }
+  // Numeración en el orden del tablero
+  const enOrden = diferenciales.flatMap((d) => d.circuitos);
+  circuitos.splice(0, circuitos.length, ...enOrden);
   circuitos.forEach((c, i) => { c.id = `C${i + 1}`; });
 
   // Tablero: módulos DIN, 25% de reserva (RIC N°02, 6.1.16.3)

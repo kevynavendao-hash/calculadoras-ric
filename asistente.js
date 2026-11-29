@@ -1,5 +1,7 @@
 // Interfaz del asistente "Nueva instalación"
 import { TIPOS_INSTALACION, RECINTOS, CANALIZACIONES, minimosRecinto, calcularInstalacion } from './instalacion.js';
+import { diagramaUnilineal } from './unilineal.js';
+import { esNativo, guardarArchivo, compartirArchivo } from './nativo.js';
 
 const fmt = (x, d = 2) => (x == null || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d }));
 const num = (v) => {
@@ -127,7 +129,12 @@ export function vistaAsistente(app, state, save, setTitle) {
     const out = document.getElementById('wres');
     if (!out) return;
     const p = paramsDesdeEstado(s);
-    try { out.innerHTML = resultado(calcularInstalacion(p), p, s._ej); } catch (err) { console.error(err); out.innerHTML = '<p class="warn">Revisa los datos ingresados.</p>'; }
+    try {
+      const r = calcularInstalacion(p);
+      out.innerHTML = resultado(r, p, s._ej);
+      const bi = out.querySelector('#unifilar-img');
+      if (bi) bi.onclick = () => exportarUnilineal(r, p, out.querySelector('#unifilar-msg'));
+    } catch (err) { console.error(err); out.innerHTML = '<p class="warn">Revisa los datos ingresados.</p>'; }
     out.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
@@ -220,10 +227,20 @@ function resultado(r, p, ej) {
   </div>
 
   <div class="result">
+    <h3>Diagrama unilineal de referencia</h3>
+    <div class="unifilar-wrap">${diagramaUnilineal(r, p)}</div>
+    ${r.circuitos.length > 3 ? '<p class="min">Desliza el diagrama hacia el lado para verlo completo.</p>' : ''}
+    <p class="note">Desde el empalme hasta cada circuito: medidor e interruptor del empalme, puesta a tierra de protección (T.P.) y de servicio (T.S.), alimentador, protección general, diferenciales de 30 mA (máximo 3 circuitos cada uno), automáticos y la sección de cada circuito. Las rayas sobre cada línea indican la cantidad de conductores. Antes de presentarlo, completa el poder de ruptura (kA), las marcas y modelos, el tipo de diferencial y el valor medido de la puesta a tierra.</p>
+    <div class="actions"><button type="button" id="unifilar-img" class="ghost">🖼 Guardar o compartir imagen</button></div>
+    <p id="unifilar-msg" class="note"></p>
+    <p class="ref">📘 RIC N°18, 6.3.14 y 6.3.15 (contenido del diagrama unilineal), anexo 18.3 (simbología) y anexo 18.5 (ejemplo de diagrama).</p>
+  </div>
+
+  <div class="result">
     <h3>Tablero de ejemplo</h3>
     <ul class="tab">
       <li><b>Protección general</b>: termomagnético ${r.tablero.general.polos}P ${r.InGeneral ?? '–'} A curva ${curvaGeneral}, corte omnipolar.</li>
-      ${r.diferenciales.map((d, i) => `<li><b>Diferencial ${i + 1}</b>: ${d.polos}P ${d.In} A, 30 mA
+      ${r.diferenciales.map((d, i) => `<li><b>Diferencial ${i + 1}</b>${d.fase ? ` (${d.fase})` : ''}: ${d.polos}P ${d.In} A, 30 mA
         <ul>${d.circuitos.map((c) => `<li>${c.id}: termomagnético 1P ${c.In} A curva ${c.curva} → ${c.tipo.toLowerCase()}, ${sec(c.S)}</li>`).join('')}</ul></li>`).join('')}
       <li>Barra de neutro y barra de tierra de protección.</li>
       <li><b>Gabinete</b>: ${r.tablero.modulos} módulos usados + 25% de reserva = ${r.tablero.modulosConReserva} → gabinete de ${r.tablero.gabinete} módulos.</li>
@@ -256,4 +273,35 @@ function resultado(r, p, ej) {
 
   ${r.avisos.length ? `<div class="result"><h3>Supuestos y recordatorios</h3><ul class="small">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
   <p class="disclaimer">Propuesta preliminar para orientar el proyecto. Debe revisarla y firmarla un instalador eléctrico autorizado, con los cálculos y planos que exige el RIC N°18.</p>`;
+}
+
+// Exporta el diagrama unilineal como PNG (fondo blanco, el doble de resolución)
+async function exportarUnilineal(r, p, msgEl) {
+  const msg = (t) => { if (msgEl) msgEl.textContent = t; };
+  try {
+    const svg = diagramaUnilineal(r, p, { tinta: '#14202b', fondo: '#ffffff', escala: 1 });
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
+    const img = new Image();
+    await new Promise((ok, err) => { img.onload = ok; img.onerror = err; img.src = url; });
+    const k = 2.5;
+    const cv = document.createElement('canvas');
+    cv.width = img.width * k; cv.height = img.height * k;
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    URL.revokeObjectURL(url);
+    const blob = await new Promise((ok) => cv.toBlob(ok, 'image/png'));
+    const nombre = 'diagrama-unilineal.png';
+    if (esNativo()) {
+      try { await guardarArchivo(blob, nombre); msg('Imagen guardada en Mis archivos › Documentos › Calculadoras RIC.'); }
+      catch { await compartirArchivo(blob, nombre, 'Diagrama unilineal'); }
+      return;
+    }
+    const file = new File([blob], nombre, { type: 'image/png' });
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Diagrama unilineal' }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = u; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 60000);
+    msg(`Imagen descargada: ${nombre}`);
+  } catch (err) { console.error(err); msg('No se pudo generar la imagen.'); }
 }

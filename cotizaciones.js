@@ -188,7 +188,7 @@ function tarifas(app, ctx) {
     const fuera = t.min && t.max && t.precio !== '' && (t.precio < t.min * 0.7 || t.precio > t.max * 1.5);
     return `<div class="rec" data-t="${i}">
       <div class="rec-h"><textarea data-k="desc" rows="${Math.min(3, Math.max(1, Math.ceil(String(t.desc || '').length / 38)))}" placeholder="Trabajo">${esc(t.desc)}</textarea><button type="button" class="del" data-del aria-label="Quitar">✕</button></div>
-      ${rango(t) ? `<small class="ref">Referencia de mercado: ${rango(t)} por ${esc(t.unidad)}</small>` : ''}
+      ${rango(t) ? `<small class="tref">Referencia de mercado: ${rango(t)} por ${esc(t.unidad)}</small>` : ''}
       <div class="g2">
         <label><span>Unidad</span><select data-k="unidad">${UNIDADES.map((u) => `<option ${t.unidad === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
         <label><span>Mi precio $</span><input data-k="precio" inputmode="numeric" value="${miles(t.precio)}"></label>
