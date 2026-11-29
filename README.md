@@ -35,9 +35,13 @@ Para proyectos industriales y comerciales. Se arma por tableros (cada uno indica
 - **Factor de potencia:** S = √(P² + Q²), FP = P / S, banco Qc = P · (tan φ1 − tan φ2) para el FP elegido y para 0,93, y capacidad por fase en triángulo (Qc / 3V²ω) y en estrella (Qc / V²ω).
 - **Alimentadores:** demanda con factor de demanda por tablero, Ic = 1,25 · In, disyuntor inmediatamente superior, It = I disyuntor / (ft · fa · fs) y sección por la tabla 4.4 del RIC N°04 (series mm² o AWG). Sube la sección si la caída acumulada pasa del 3 % (RIC N°03).
 - **Caída de tensión:** trifásica √3 · I · ρ · L / S y monofásica 2 · I · ρ · L / S, acumulada por tablero y, si se indica largo y sección del circuito, hasta el punto final (5 %).
-- **Cortocircuito:** red (X = U2² / Sk), transformador (Z, R por pérdidas en el cobre, X = √(Z² − R²)) y cables, con Ik3 = c · U2 / (√3 · Z) en cada punto.
+- **Cortocircuito:** desde la Ik del empalme, o con red (X = U2² / Sk), transformador (Z, R por pérdidas en el cobre, X = √(Z² − R²)) y cables, con Ik3 = c · U2 / (√3 · Z) en cada punto.
 - **Bandeja:** ocupación hasta el 40 % del área útil (RIC N°04, 7.7.9).
 - **Malla a tierra:** resistividad aparente Schlumberger, resistividad equivalente por Burgsdorf-Yakobs (sin redondear), sección por Onderdonk con mínimo de 25 mm² (RIC N°06, 8.7) y resistencia por Schwarz, comparada con 20 Ω, 5 Ω (subestación propia) y RTP = VS / I0.
+
+- **Canalizaciones:** lista de tramos con conductores, ducto o bandeja, largo y tipo.
+
+Para viviendas y locales, *Nueva instalación › Abrir en Memoria de cálculo* trae el proyecto: circuitos con su largo (del plano o el típico) y sección, factor de demanda de la tabla 3.1, protección general, alimentador, canalizaciones y una barra de tierra. Sin motores el alimentador usa Ic = In y no se considera banco de condensadores si el FP cumple 0,93. El cortocircuito se calcula desde la Ik del empalme que informa la distribuidora (monofásico con ida y vuelta), y la tierra con barra, placa o conductor horizontal (tabla 6.4) además de la malla.
 
 Trae un ejemplo con los datos de un taller metalmecánico y genera la memoria en PDF. Lógica en `memoria.js`, interfaz en `memoria-ui.js`, PDF en `pdf-memoria.js`.
 

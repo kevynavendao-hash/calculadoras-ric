@@ -72,13 +72,14 @@ export function factorPotencia({ P, Q, fpObj = 0.95, V = 380, f = 50 }) {
 
 // ---------- Alimentadores ----------
 // Ic = 1,25·In → disyuntor → It = I disyuntor / (ft·fa·fs) → sección por tabla 4.4 → verificación de caída.
-export function alimentador({ P, Q, tri = true, V = 380, Vf = 220, L = 0, metodo = 'B1', tipo = 90, temp = 30, fa = 1, fs = 1, serie = 'mm2', rho = 0.018, Smin = 4, pctMax = 3, fpMin = 0 }) {
+export function alimentador({ P, Q, tri = true, V = 380, Vf = 220, L = 0, metodo = 'B1', tipo = 90, temp = 30, fa = 1, fs = 1, serie = 'mm2', rho = 0.018, Smin = 4, pctMax = 3, fpMin = 0, kc = 1.25, IdFijo = 0 }) {
   const fpReal = P > 0 ? P / Math.hypot(P, Q) : 1;
   const fp = Math.max(fpReal, fpMin);
   const U = tri ? V : Vf;
   const In = P > 0 ? (tri ? P / (SQRT3 * V * fp) : P / (Vf * fp)) : 0;
-  const Ic = 1.25 * In;
-  const Id = In > 0 ? DISYUNTORES.find((x) => x >= Ic - 1e-9) ?? null : null;
+  const Ic = (kc > 0 ? kc : 1.25) * In;
+  const IdAuto = In > 0 ? DISYUNTORES.find((x) => x >= Ic - 1e-9) ?? null : null;
+  const Id = IdFijo > 0 ? IdFijo : IdAuto;
   const ftTabla = factorFt(temp, tipo, metodo);
   const ft = ftTabla ?? 1;
   const F = ft * (fa > 0 ? fa : 1) * (fs > 0 ? fs : 1);
@@ -99,7 +100,7 @@ export function alimentador({ P, Q, tri = true, V = 380, Vf = 220, L = 0, metodo
   }
   const c = S != null ? cd(S) : null;
   return {
-    fp, fpReal, U, In, Ic, Id, ft, ftValido: ftTabla != null, fa, fs, It, S, Scap, porCaida,
+    fp, fpReal, U, In, kc, Ic, Id, IdAuto, IdManual: IdFijo > 0, IdBajo: IdFijo > 0 && IdFijo < Ic - 1e-9, ft, ftValido: ftTabla != null, fa, fs, It, S, Scap, porCaida,
     It4_4: S != null ? cap(S) : null, Iz: S != null && cap(S) != null ? cap(S) * F : null,
     dV: c?.dV ?? 0, pct: c?.pct ?? 0,
   };
@@ -146,6 +147,7 @@ export function calcularTableros(m = {}) {
       P: r.Pd, Q: r.Qd, tri, V: d.V, Vf: d.Vf, L: n(t.L), metodo: t.metodo || 'B1', tipo: n(t.tipo, 90),
       temp: n(t.temp, 30), fa: n(t.fa, 1), fs: n(t.fs, 1), serie: t.serie || 'mm2', rho: d.rho,
       Smin: raiz ? 4 : 2.5, pctMax: limite > 0 ? limite : 0, fpMin: raiz && d.banco ? d.fpObj : 0,
+      kc: n(t.kc, 1.25), IdFijo: n(t.Id, 0),
     });
     const pctAcum = acum + a.pct;
     const circ = r.circ.map((c) => ({ ...c, pctTotal: c.caida ? pctAcum + c.caida.pct : null }));
@@ -191,6 +193,26 @@ export function cortocircuito({ Ured = 12, Ikred = 10, Str = 630, ucc = 4, Pcu =
   });
   const Z = Math.hypot(R, X);
   return { Skred, Xred, Rred, Zt, I2, Rt, Xt, cables, R, X, Z, Ik3: Ik(R, X), puntos, c };
+}
+
+// Desde la Ik que informa la distribuidora en el empalme: Z aguas arriba = c·U / (k·Ik), con k = √3 en trifásico
+// y 1 en monofásico (U = tensión fase-neutro, y los cables cuentan ida y vuelta).
+export function cortocircuitoEmpalme({ Ik = 5, U = 380, tri = true, c = 1.05, tramos = [], rho = 0.018 } = {}) {
+  const k = tri ? SQRT3 : 1;
+  const ida = tri ? 1 : 2;
+  const Zup = Ik > 0 ? (c * U) / (k * Ik * 1e3) * 1e3 : 0; // mΩ
+  let R = 0; let X = Zup;
+  const IkDe = (r, x) => { const z = Math.hypot(r, x); return z > 0 ? (c * U) / (k * z) : null; };
+  const puntos = [{ nombre: 'Empalme', R, X, Z: Zup, Ik: IkDe(R, X) }];
+  const cables = tramos.map((t) => {
+    const L = n(t.L); const s = n(t.S); const x = n(t.x, 0.08);
+    const Rc = s > 0 ? ida * (rho * L / s) * 1e3 : 0;
+    const Xc = ida * x * L;
+    R += Rc; X += Xc;
+    puntos.push({ nombre: t.nombre || 'Tramo', R, X, Z: Math.hypot(R, X), Ik: IkDe(R, X) });
+    return { nombre: t.nombre || 'Tramo', L, S: s, x, R: Rc, X: Xc };
+  });
+  return { modo: 'empalme', IkEmp: Ik, Zup, U, tri, cables, R, X, Z: Math.hypot(R, X), Ik3: IkDe(R, X), puntos, c };
 }
 
 // ---------- Bandeja portaconductores (RIC N°04, 7.7.9: hasta 40 % del área útil) ----------
@@ -279,24 +301,42 @@ export function schwarz({ rho, A, B, he, Sc, L }) {
   return { d, K1, K2, S, R };
 }
 
+// Electrodos simples, RIC N°06 tabla 6.4
+export const ELECTRODOS = {
+  malla: 'Malla (Schwarz)',
+  pica: 'Barra vertical (R = ρ / L)',
+  placa: 'Placa enterrada (R = 0,8 · ρ / P)',
+  horizontal: 'Conductor horizontal (R = 2 · ρ / L)',
+};
+export function resistenciaElectrodoSimple({ tipo, rho, L, P }) {
+  if (tipo === 'pica') return L > 0 ? rho / L : null;
+  if (tipo === 'placa') return P > 0 ? (0.8 * rho) / P : null;
+  if (tipo === 'horizontal') return L > 0 ? (2 * rho) / L : null;
+  return null;
+}
+
 export function tierra(t = {}, IkA = null) {
+  const electrodo = t.electrodo || 'malla';
+  const malla = electrodo === 'malla';
   const med = schlumberger(t.med || []);
   const A = n(t.A); const B = n(t.B); const he = n(t.he, 0.6); const s = n(t.ret, 1);
   const S = A * B;
-  const by = S > 0 && (t.capas || []).length ? burgsdorfYakobs({ S, he, capas: t.capas }) : null;
+  const by = malla && S > 0 && (t.capas || []).length ? burgsdorfYakobs({ S, he, capas: t.capas }) : null;
   const rho = n(t.rhoManual) > 0 ? n(t.rhoManual) : by?.rhoEq ?? null;
   const If = n(t.If) > 0 ? n(t.If) * 1000 : IkA ? IkA * 1000 : null;
-  const ond = If ? onderdonk({ I: If, t: n(t.t, 0.5), union: t.union || 'exotermica' }) : null;
+  const ond = malla && If ? onderdonk({ I: If, t: n(t.t, 0.5), union: t.union || 'exotermica' }) : null;
   const Sc = n(t.Sc) > 0 ? n(t.Sc) : ond?.Snorm ?? 25;
-  const L = largoMalla({ A, B, s });
-  const sw = rho && L > 0 && he > 0 ? schwarz({ rho, A, B, he, Sc, L }) : null;
+  const L = malla ? largoMalla({ A, B, s }) : n(t.Le);
+  const sw = malla && rho && L > 0 && he > 0 ? schwarz({ rho, A, B, he, Sc, L }) : null;
+  const Rsimple = !malla && rho ? resistenciaElectrodoSimple({ tipo: electrodo, rho, L, P: n(t.Pe) }) : null;
+  const R = sw ? sw.R : Rsimple;
   const VS = n(t.VS, 50); const I0 = n(t.I0);
-  const criterios = sw ? [
+  const criterios = R != null ? [
     { id: 'servicio', texto: 'Tierra de servicio ≤ 20 Ω (RIC N°06, 6.1)', max: 20 },
-    { id: 'subestacion', texto: 'Con subestación propia ≤ 5 Ω (RIC N°06, 6.7.3)', max: 5 },
-    ...(I0 > 0 ? [{ id: 'proteccion', texto: `Tierra de protección RTP ≤ ${VS} V / ${I0} A (RIC N°06, 7.3)`, max: VS / I0 }] : []),
-  ].map((c) => ({ ...c, cumple: sw.R <= c.max })) : [];
-  return { med, by, rho, If, ond, Sc, L, sw, criterios };
+    ...(t.subestacion ? [{ id: 'subestacion', texto: 'Con subestación propia ≤ 5 Ω (RIC N°06, 6.7.3)', max: 5 }] : []),
+    ...(I0 > 0 ? [{ id: 'proteccion', texto: `Tierra de protección RTP ≤ ${VS} V / ${String(I0).replace('.', ',')} A (RIC N°06, 7.3)`, max: VS / I0 }] : []),
+  ].map((c) => ({ ...c, cumple: R <= c.max })) : [];
+  return { electrodo, med, by, rho, If, ond, Sc, L, sw, R, criterios };
 }
 
 // ---------- Ejemplo: taller metalmecánico ----------
@@ -358,7 +398,7 @@ export function ejemploTaller() {
         circ('Proyectores LED', 6, 200, 0.95),
       ] },
     ],
-    cc: { Ured: '6.6', Ikred: '16', Str: '630', ucc: '4', Pcu: '7600', U2: '400', c: '1.05', tramos: [
+    cc: { modo: 'transformador', Ured: '6.6', Ikred: '16', Str: '630', ucc: '4', Pcu: '7600', U2: '400', c: '1.05', tramos: [
       { id: uid(), nombre: 'Red a empalme', L: '50', S: '35', x: '0.1' },
       { id: uid(), nombre: 'Empalme a T.G.', L: '32', S: '53.5', x: '0.09' },
     ] },
@@ -373,8 +413,16 @@ export function ejemploTaller() {
       med: [[0.5, 51.6], [1, 25.8], [1.5, 15.11], [2, 10.01], [3, 5.16], [5, 3.41], [7, 2.02], [10, 1.08], [15, 0.55], [20, 0.35], [25, 0.26], [30, 0.21], [40, 0.16], [50, 0.13]]
         .map(([nn, R]) => ({ id: uid(), n: String(nn), a: '1', R: String(R) })),
       capas: [{ id: uid(), E: '0.33', rho: '21.2' }, { id: uid(), E: '0.99', rho: '106' }, { id: uid(), E: '0.33', rho: '424' }, { id: uid(), E: '', rho: '∞' }],
+      electrodo: 'malla', subestacion: false, Le: '', Pe: '',
       A: '10', B: '10', he: '1', ret: '1', Sc: '26.7', union: 'exotermica', t: '0.5', If: '', VS: '50', I0: '', rhoManual: '',
     },
+    canalizaciones: [
+      { id: uid(), nombre: 'Alimentador 1: empalme a T.G.', conductor: 'RV-K 4 × 53,5 mm²', ducto: 'Tubería 110 mm SCH', largo: '32', tipo: 'Subterránea' },
+      { id: uid(), nombre: 'Alimentador 2: T.G. a T.D.A.1 y T.D.C.', conductor: 'RV-K 6 mm²', ducto: 'Bandeja 300 × 100 mm', largo: '9', tipo: 'Bandeja' },
+      { id: uid(), nombre: 'Alimentador 3: T.G. a T.D.F.', conductor: 'RV-K 50 mm²', ducto: 'Bandeja 300 × 100 mm', largo: '13', tipo: 'Bandeja' },
+      { id: uid(), nombre: 'Alimentador 4: T.G. a T.D.A.2', conductor: 'RV-K 4 mm²', ducto: 'Bandeja 300 × 100 mm', largo: '50', tipo: 'Bandeja' },
+      { id: uid(), nombre: 'Alimentador 5: T.G. a T.D.A.3', conductor: 'RV-K 4 mm²', ducto: 'EMT 25 mm', largo: '12', tipo: 'A la vista' },
+    ],
   };
 }
 
@@ -382,9 +430,10 @@ export function memoriaVacia() {
   return {
     datos: { ...DATOS_DEFECTO },
     tableros: [{ id: 'tg', nombre: 'T.G.', desde: '', fases: '3', fd: '1', L: '', metodo: 'B1', tipo: '90', temp: '30', fa: '1', fs: '1', serie: 'mm2', circuitos: [] }],
-    cc: { Ured: '12', Ikred: '10', Str: '', ucc: '4', Pcu: '', U2: '400', c: '1.05', tramos: [] },
+    cc: { modo: 'transformador', Ured: '12', Ikred: '10', Str: '', ucc: '4', Pcu: '', U2: '400', c: '1.05', IkEmp: '', fases: '3', tramos: [] },
     bandeja: { ancho: '', alto: '', cables: [] },
-    tierra: { med: [], capas: [], A: '', B: '', he: '0.6', ret: '', Sc: '', union: 'exotermica', t: '0.5', If: '', VS: '50', I0: '', rhoManual: '' },
+    canalizaciones: [],
+    tierra: { electrodo: 'malla', subestacion: false, Le: '', Pe: '', med: [], capas: [], A: '', B: '', he: '0.6', ret: '', Sc: '', union: 'exotermica', t: '0.5', If: '', VS: '50', I0: '', rhoManual: '' },
   };
 }
 
@@ -392,11 +441,79 @@ export function memoriaVacia() {
 export function calcularMemoria(m = {}) {
   const tab = calcularTableros(m);
   const ccIn = m.cc || {};
-  const cc = n(ccIn.Str) > 0 ? cortocircuito({
-    Ured: n(ccIn.Ured, 12), Ikred: n(ccIn.Ikred, 10), Str: n(ccIn.Str), ucc: n(ccIn.ucc, 4), Pcu: n(ccIn.Pcu),
-    U2: n(ccIn.U2, 400), c: n(ccIn.c, 1.05), tramos: ccIn.tramos || [],
-  }) : null;
+  let cc = null;
+  if (ccIn.modo === 'empalme') {
+    const tri = String(ccIn.fases ?? '3') !== '1';
+    cc = n(ccIn.IkEmp) > 0 ? cortocircuitoEmpalme({ Ik: n(ccIn.IkEmp), U: tri ? tab.datos.V : tab.datos.Vf, tri, c: n(ccIn.c, 1.05), tramos: ccIn.tramos || [] }) : null;
+  } else if (n(ccIn.Str) > 0) {
+    cc = cortocircuito({
+      Ured: n(ccIn.Ured, 12), Ikred: n(ccIn.Ikred, 10), Str: n(ccIn.Str), ucc: n(ccIn.ucc, 4), Pcu: n(ccIn.Pcu),
+      U2: n(ccIn.U2, 400), c: n(ccIn.c, 1.05), tramos: ccIn.tramos || [],
+    });
+  }
   const bd = m.bandeja && n(m.bandeja.ancho) > 0 ? bandeja(m.bandeja) : null;
   const ti = tierra(m.tierra || {}, cc?.Ik3 ?? null);
   return { tab, cc, bd, ti };
+}
+
+// ---------- Desde "Nueva instalación" ----------
+// p: parámetros, r: resultado de calcularInstalacion, est: estimación del plano (o null).
+// nombres: { tipo: nombre del tipo de instalación, canal: nombres de las canalizaciones }.
+const txt = (x, d = 2) => String(Math.round(x * 10 ** d) / 10 ** d).replace('.', ',');
+export function memoriaDesdeInstalacion(p, r, est = null, nombres = {}) {
+  const tri = p.sistema === 'tri';
+  const canal = nombres.canal || {};
+  const canalPrincipal = p.canalizaciones?.[0] || 'embutido';
+  const canalAlim = p.canalAlimentador || canalPrincipal;
+  const METODO = { embutido: 'A1', vista: 'B1', intemperie: 'B1', subterraneo: 'D1' };
+  const metodo = METODO[canalAlim] || 'B1';
+  const porId = new Map((est?.lista || []).map((x) => [x.id, x]));
+  const hayMotor = (p.equipos || []).some((e) => e.motor);
+  const fd = r.Ptotal > 0 ? (r.kWdem * 1000) / r.Ptotal : 1;
+  const nombreCirc = (c) => {
+    const partes = c.partes.map((x) => x.nombre).join(', ');
+    return `${c.id} ${c.tipo}${partes ? `: ${partes}` : ''}`;
+  };
+  const circuitos = r.circuitos.map((c) => {
+    const pl = porId.get(c.id);
+    const motor = c.tipo === 'Equipo dedicado' && c.curva === 'D';
+    return {
+      id: `i${c.id}`, nombre: nombreCirc(c), cant: '1', centros: '1', W: String(Math.round(c.W)), fp: motor ? '0.85' : '1', eta: '1', fases: '1',
+      L: String(pl?.masLejano || p.largoCircuito || 15), S: c.S != null ? String(c.S) : '',
+    };
+  });
+  const al = r.alimentador;
+  const canalizaciones = [];
+  if (al?.Smm) {
+    canalizaciones.push({
+      id: 'ial', nombre: 'Alimentador: empalme a T.G.',
+      conductor: `${al.conductor || ''} ${tri ? '4' : '2'} × ${txt(al.Smm)} mm² + T ${txt(al.SpeMm ?? al.Smm)} mm²`.trim(),
+      ducto: al.ducto?.d ? `Ø ${al.ducto.d} mm` : '', largo: p.largoAlimentador ? String(p.largoAlimentador) : '', tipo: canal[canalAlim] || canalAlim,
+    });
+  }
+  for (const c of r.circuitos) {
+    const pl = porId.get(c.id);
+    const tipo = pl ? [pl.porTipo?.embutido ? `embutida ${Math.ceil(pl.porTipo.embutido)} m` : '', pl.porTipo?.vista ? `sobrepuesta ${Math.ceil(pl.porTipo.vista)} m` : ''].filter(Boolean).join(', ') : (canal[canalPrincipal] || canalPrincipal);
+    canalizaciones.push({
+      id: `k${c.id}`, nombre: nombreCirc(c), conductor: `${c.conductor || ''} 3 × ${txt(c.S)} mm²`.trim(),
+      ducto: c.ducto?.d ? `Ø ${c.ducto.d} mm` : '', largo: pl ? String(pl.canal) : '', tipo,
+    });
+  }
+  return {
+    info: { proyecto: nombres.tipo ? `Nueva instalación: ${nombres.tipo}` : 'Nueva instalación', cliente: '', direccion: '', autor: '' },
+    origen: 'instalacion',
+    datos: { ...DATOS_DEFECTO, fpObj: '0.93', banco: false },
+    tableros: [{
+      id: 'tg', nombre: 'T.G.', desde: '', fases: tri ? '3' : '1', fd: String(Math.round(fd * 1000) / 1000),
+      kc: hayMotor ? '1.25' : '1', Id: r.InGeneral ? String(r.InGeneral) : '',
+      L: p.largoAlimentador ? String(p.largoAlimentador) : '', metodo, tipo: '90', temp: String(metodo === 'D1' ? 20 : p.temp || 30), fa: '1', fs: '1', serie: 'mm2',
+      nota: `Factor de demanda equivalente: tabla 3.1 del RIC N°03 sobre alumbrado y enchufes (${txt(r.demanda.factorGlobal, 3)}), equipos al 100 %. Protección general de Nueva instalación${tri ? ', dimensionada por la fase más cargada' : ''}.`,
+      circuitos,
+    }],
+    cc: { modo: 'empalme', fases: tri ? '3' : '1', IkEmp: '', c: '1.05', Ured: '12', Ikred: '10', Str: '', ucc: '4', Pcu: '', U2: '400',
+      tramos: al?.Smm ? [{ id: 'ccal', nombre: 'Alimentador (empalme a T.G.)', L: String(p.largoAlimentador || ''), S: String(al.Smm), x: '0.08' }] : [] },
+    bandeja: { ancho: '', alto: '', cables: [] },
+    canalizaciones,
+    tierra: { electrodo: 'pica', subestacion: false, Le: '1.5', Pe: '', med: [], capas: [], A: '', B: '', he: '0.6', ret: '', Sc: '', union: 'exotermica', t: '0.5', If: '', VS: '50', I0: '0.03', rhoManual: '' },
+  };
 }

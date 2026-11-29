@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as M from '../memoria.js';
+import { calcularInstalacion, CANALIZACIONES } from '../instalacion.js';
 const near = (a, b, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
 
 test('número con coma, vacío e infinito', () => {
@@ -120,7 +121,60 @@ test('Schwarz: malla 10 × 10 con retícula de 1 m', () => {
 test('memoria completa del ejemplo', () => {
   const r = M.calcularMemoria(M.ejemploTaller());
   near(r.cc.Ik3, 5.56); near(r.ti.rho, 263.73); near(r.ti.sw.R, 11.2);
-  assert.deepEqual(r.ti.criterios.map((c) => c.cumple), [true, false]);
+  assert.deepEqual(r.ti.criterios.map((c) => c.id), ['servicio']); assert.ok(r.ti.criterios[0].cumple);
+  const m = M.ejemploTaller(); m.tierra.subestacion = true; m.tierra.I0 = '0.3';
+  assert.deepEqual(M.calcularMemoria(m).ti.criterios.map((c) => [c.id, c.cumple]), [['servicio', true], ['subestacion', false], ['proteccion', true]]);
   assert.ok(r.bd.cumple);
   assert.equal(r.tab.tableros.length, 6);
+});
+
+test('alimentador con factor 1 y disyuntor elegido', () => {
+  const P = 30 * 220;
+  const a = M.alimentador({ P, Q: 0, tri: false, Vf: 220, metodo: 'A1', tipo: 90, kc: 1, IdFijo: 32 });
+  near(a.Ic, 30); assert.equal(a.Id, 32); assert.ok(a.IdManual); assert.ok(!a.IdBajo); assert.equal(a.IdAuto, 32);
+  const b = M.alimentador({ P, Q: 0, tri: false, Vf: 220, metodo: 'A1', tipo: 90, kc: 1.25, IdFijo: 32 });
+  assert.ok(b.IdBajo);
+});
+
+test('cortocircuito desde la Ik del empalme', () => {
+  const t = M.cortocircuitoEmpalme({ Ik: 10, U: 380, tri: true, c: 1, tramos: [] });
+  near(t.Ik3, 10, 1e-9); near(t.Zup, 380 / (Math.sqrt(3) * 10), 1e-6);
+  // Monofásico: cables ida y vuelta
+  const m = M.cortocircuitoEmpalme({ Ik: 5, U: 220, tri: false, c: 1, tramos: [{ L: 20, S: 6, x: 0 }] });
+  near(m.cables[0].R, 2 * 0.018 * 20 / 6 * 1000, 1e-6);
+  near(m.Ik3, 220 / Math.hypot(2 * 0.018 * 20 / 6 * 1000, 220 / 5), 1e-6);
+});
+
+test('barra de tierra: R = ρ / L y criterio de protección', () => {
+  const r = M.tierra({ electrodo: 'pica', rhoManual: '50', Le: '1,5', I0: '0.03', VS: '50' });
+  near(r.R, 33.33); assert.deepEqual(r.criterios.map((c) => [c.id, c.cumple]), [['servicio', false], ['proteccion', true]]);
+  assert.equal(r.ond, null); assert.equal(r.by, null);
+});
+
+test('memoria desde Nueva instalación: casa monofásica', () => {
+  const p = {
+    tipo: 'vivienda', sistema: 'mono', canalizaciones: ['embutido'], canalAlimentador: 'embutido', largoAlimentador: 20, largoCircuito: 18, temp: 30,
+    recintos: [{ tipo: 'living', area: 18, wCentro: 15 }, { tipo: 'cocina', area: 9, wCentro: 15 }, { tipo: 'dormitorio', area: 12, wCentro: 12 }],
+    equipos: [{ nombre: 'Horno eléctrico', W: 2500 }, { nombre: 'Bomba', W: 1500, motor: true }],
+  };
+  const r = calcularInstalacion(p);
+  const m = M.memoriaDesdeInstalacion(p, r, null, { tipo: 'Casa habitación', canal: CANALIZACIONES });
+  assert.equal(m.tableros.length, 1);
+  assert.equal(m.tableros[0].circuitos.length, r.circuitos.length);
+  assert.equal(m.tableros[0].Id, String(r.InGeneral));
+  assert.equal(m.datos.banco, false);
+  assert.equal(m.cc.modo, 'empalme');
+  assert.equal(m.tierra.electrodo, 'pica');
+  assert.equal(m.canalizaciones.length, r.circuitos.length + 1);
+  const res = M.calcularMemoria(m);
+  const tg = res.tab.tableros[0];
+  // La demanda coincide con la del asistente
+  near(tg.Pd / 1000, r.kWdem, 0.01);
+  assert.equal(tg.alim.Id, r.InGeneral);
+  assert.equal(tg.alim.S, r.alimentador.Smm);
+  // Cada circuito trae su largo y su sección para la caída
+  assert.ok(tg.circ.every((c) => c.caida && c.pctTotal > 0));
+  // Bomba con motor: FP 0,85 y factor 1,25 en el alimentador
+  assert.equal(m.tableros[0].kc, '1.25');
+  assert.ok(m.tableros[0].circuitos.some((c) => c.fp === '0.85'));
 });

@@ -62,7 +62,9 @@ export function vistaMemoria(host, state, save, setTitle) {
       </div>
       ${sel('Método de instalación (tabla 4.4)', `${p}.metodo`, metodos)}
       <div class="g2 g3c">${inp('Temp. (°C)', `${p}.temp`)}${inp('f. agrup. fa', `${p}.fa`)}${inp('f. terreno fs', `${p}.fs`)}</div>
-      <p class="tref">fa: RIC N°04, 6.2.4 y 6.2.5 (cables juntos en bandeja o ducto). fs: solo enterrados (resistividad térmica del suelo).</p>
+      <div class="g2">${inp('Ic = factor × In', `${p}.kc`, { ph: '1,25' })}${inp('Disyuntor (A)', `${p}.Id`, { ph: 'automático' })}</div>
+      <p class="tref">fa: RIC N°04, 6.2.4 y 6.2.5 (cables juntos en bandeja o ducto). fs: solo enterrados (resistividad térmica del suelo). Factor 1,25 para motores (RIC N°07); 1 si no hay motores. Deja el disyuntor vacío para elegirlo automáticamente.</p>
+      ${t.nota ? `<p class="tref">ℹ️ ${esc(t.nota)}</p>` : ''}
       <h4>Circuitos</h4>
       <p class="tref">"Circuitos" = cuántos circuitos iguales. W c/u = potencia por centro (en motores, la del eje). η = rendimiento (1 si no es motor). L y S son opcionales, para la caída del circuito.</p>
       ${circs}
@@ -77,33 +79,46 @@ export function vistaMemoria(host, state, save, setTitle) {
     const d = m().datos || (m().datos = { ...M.DATOS_DEFECTO });
     m().info ??= { proyecto: '', cliente: '', direccion: '', autor: '' };
     m().cc ??= M.memoriaVacia().cc; m().bandeja ??= M.memoriaVacia().bandeja; m().tierra ??= M.memoriaVacia().tierra;
-    const cc = m().cc; const ti = m().tierra;
+    m().canalizaciones ??= [];
+    const cc = m().cc; const ti = m().tierra; const malla = (ti.electrodo || 'malla') === 'malla';
     app.innerHTML = `<div class="memo">
-      <p class="intro">Memoria de cálculo para proyectos industriales y comerciales: cuadro de cargas, factor de potencia, alimentadores, caída de tensión, cortocircuito, bandeja y malla a tierra.</p>
+      <p class="intro">Memoria de cálculo de proyectos industriales, comerciales y de viviendas: cuadro de cargas, factor de potencia, alimentadores, caída de tensión, cortocircuito, canalizaciones y puesta a tierra. También puedes traer un proyecto desde Nueva instalación.</p>
       <div class="actions"><button type="button" id="mm-ej">Cargar ejemplo: taller</button><button type="button" id="mm-nuevo" class="ghost">Empezar de cero</button></div>
-      <p class="note" id="mm-aviso"></p>
+      <p class="note" id="mm-aviso">${m().origen === 'instalacion' ? '📥 Proyecto traído desde Nueva instalación. Si lo cambias allá, vuelve a tocar "Abrir en Memoria de cálculo".' : ''}</p>
       ${det('info', 'Proyecto', `<div class="g2">${inp('Proyecto', 'info.proyecto', { txt: true })}${inp('Cliente', 'info.cliente', { txt: true })}${inp('Dirección', 'info.direccion', { txt: true })}${inp('Proyectista', 'info.autor', { txt: true })}</div>`)}
       ${det('datos', '1. Datos generales', `<div class="g2">${inp('Tensión entre fases (V)', 'datos.V')}${inp('Tensión fase-neutro (V)', 'datos.Vf')}${inp('Frecuencia (Hz)', 'datos.f')}${sel('FP a lograr', 'datos.fpObj', FP_OBJ)}</div>
         ${sel('Resistividad del cobre para caída de tensión', 'datos.rho', RHO)}
         <label class="chk"><input type="checkbox" data-p="datos.banco" ${d.banco !== false ? 'checked' : ''}> Banco de condensadores en el tablero general (el alimentador desde el empalme se calcula con el FP corregido)</label>`)}
       ${det('tab', '2. Cuadro de cargas y alimentadores', `${m().tableros.map(htmlTablero).join('')}<button type="button" class="add" id="mm-add-t">+ Tablero</button>`)}
       ${det('fp', '3. Factor de potencia', '<div class="result memo-r" id="r-fp"></div>')}
-      ${det('cc', '4. Cortocircuito', `<div class="g2">${inp('Tensión de la red MT (kV)', 'cc.Ured')}${inp('Ik de la red MT (kA)', 'cc.Ikred')}${inp('Transformador (kVA)', 'cc.Str')}${inp('Tensión de cortocircuito ucc (%)', 'cc.ucc')}${inp('Pérdidas en el cobre (W)', 'cc.Pcu')}${inp('Tensión secundaria (V)', 'cc.U2')}</div>
+      ${det('cc', '4. Cortocircuito', `${sel('Datos de partida', 'cc.modo', [['transformador', 'Transformador propio (red MT y transformador)'], ['empalme', 'Ik en el empalme (la informa la distribuidora)']], 'data-re')}
+        ${cc.modo === 'empalme'
+          ? `<div class="g2">${inp('Ik en el empalme (kA)', 'cc.IkEmp', { ph: 'ej. 5' })}${sel('Sistema', 'cc.fases', [['3', 'Trifásico'], ['1', 'Monofásico']])}</div>
+            <p class="tref">Pide la Ik a la distribuidora. En monofásico se usa la tensión fase-neutro y los cables cuentan ida y vuelta.</p>`
+          : `<div class="g2">${inp('Tensión de la red MT (kV)', 'cc.Ured')}${inp('Ik de la red MT (kA)', 'cc.Ikred')}${inp('Transformador (kVA)', 'cc.Str')}${inp('Tensión de cortocircuito ucc (%)', 'cc.ucc')}${inp('Pérdidas en el cobre (W)', 'cc.Pcu')}${inp('Tensión secundaria (V)', 'cc.U2')}</div>`}
         ${sel('Factor de tensión c', 'cc.c', [['1.05', '1,05 (Ik máxima, IEC 60909)'], ['1', '1,00']])}
-        <h4>Cables desde el transformador</h4>
+        <h4>Cables ${cc.modo === 'empalme' ? 'desde el empalme' : 'desde el transformador'}</h4>
         ${(cc.tramos || []).map((t, j) => `<div class="item"><div class="rec-h"><input data-p="cc.tramos.${j}.nombre" value="${esc(t.nombre)}" placeholder="Tramo" autocomplete="off"><button type="button" class="del" data-del="cc.tramos.${j}" aria-label="Quitar">✕</button></div>
           <div class="g2 g3c">${inp('L (m)', `cc.tramos.${j}.L`)}${inp('S (mm²)', `cc.tramos.${j}.S`)}${inp('x (mΩ/m)', `cc.tramos.${j}.x`)}</div></div>`).join('')}
         <button type="button" class="add" data-add="cc.tramos">+ Tramo de cable</button>
         <div class="result memo-r" id="r-cc"></div>`)}
-      ${det('bd', '5. Bandeja portaconductores', `<div class="g2">${inp('Ancho (mm)', 'bandeja.ancho')}${inp('Alto (mm)', 'bandeja.alto')}</div>
+      ${det('bd', '5. Canalizaciones y bandeja', `<h4>Canalizaciones</h4>
+        ${(m().canalizaciones || []).map((c, j) => `<div class="item"><div class="rec-h"><input data-p="canalizaciones.${j}.nombre" value="${esc(c.nombre)}" placeholder="Tramo o circuito" autocomplete="off"><button type="button" class="del" data-del="canalizaciones.${j}" aria-label="Quitar">✕</button></div>
+          <div class="g2">${inp('Conductores', `canalizaciones.${j}.conductor`, { txt: true })}${inp('Ducto o bandeja', `canalizaciones.${j}.ducto`, { txt: true })}${inp('Largo (m)', `canalizaciones.${j}.largo`)}${inp('Tipo', `canalizaciones.${j}.tipo`, { txt: true })}</div></div>`).join('')}
+        <button type="button" class="add" data-add="canalizaciones">+ Canalización</button>
+        <p class="tref">El diámetro de cada ducto se verifica con la calculadora "Ducto y llenado" (tablas 4.17 a 4.21 del RIC N°04).</p>
+        <h4>Bandeja portaconductores</h4>
+        <div class="g2">${inp('Ancho (mm)', 'bandeja.ancho')}${inp('Alto (mm)', 'bandeja.alto')}</div>
         ${(m().bandeja.cables || []).map((c, j) => `<div class="item"><div class="rec-h"><input data-p="bandeja.cables.${j}.nombre" value="${esc(c.nombre)}" placeholder="Cable" autocomplete="off"><button type="button" class="del" data-del="bandeja.cables.${j}" aria-label="Quitar">✕</button></div>
           <div class="g2">${inp('Diámetro exterior (mm)', `bandeja.cables.${j}.D`)}${inp('Cantidad', `bandeja.cables.${j}.n`)}</div></div>`).join('')}
         <button type="button" class="add" data-add="bandeja.cables">+ Cable</button>
         <div class="result memo-r" id="r-bd"></div>`)}
-      ${det('ti', '6. Malla de puesta a tierra', `<h4>Mediciones Schlumberger</h4>
+      ${det('ti', '6. Puesta a tierra', `${sel('Electrodo', 'tierra.electrodo', Object.entries(M.ELECTRODOS), 'data-re')}
+        <label class="chk"><input type="checkbox" data-p="tierra.subestacion" ${ti.subestacion ? 'checked' : ''}> La instalación tiene subestación propia (exige 5 Ω, RIC N°06, 6.7.3)</label>
+        <h4>Mediciones Schlumberger${malla ? '' : ' (opcional)'}</h4>
         ${(ti.med || []).map((f, j) => `<div class="memo-fila">${inp(j ? '' : 'n', `tierra.med.${j}.n`)}${inp(j ? '' : 'a (m)', `tierra.med.${j}.a`)}${inp(j ? '' : 'R (Ω)', `tierra.med.${j}.R`)}<button type="button" class="del" data-del="tierra.med.${j}" aria-label="Quitar">✕</button></div>`).join('')}
         <button type="button" class="add" data-add="tierra.med">+ Medición</button>
-        <h4>Capas del terreno (de la curva patrón)</h4>
+        ${malla ? `<h4>Capas del terreno (de la curva patrón)</h4>
         <p class="tref">Espesor y resistividad de cada capa. La última es de espesor infinito; escribe ∞ si su resistividad es infinita.</p>
         ${(ti.capas || []).map((c, j) => `<div class="memo-fila">${inp(`E${j + 1} (m)`, `tierra.capas.${j}.E`, { ph: j === ti.capas.length - 1 ? '∞' : '' })}${inp(`ρ${j + 1} (Ω·m)`, `tierra.capas.${j}.rho`, { txt: true })}<button type="button" class="del" data-del="tierra.capas.${j}" aria-label="Quitar">✕</button></div>`).join('')}
         <button type="button" class="add" data-add="tierra.capas">+ Capa</button>
@@ -112,7 +127,11 @@ export function vistaMemoria(host, state, save, setTitle) {
           ${inp('Conductor (mm²)', 'tierra.Sc', { ph: 'automático' })}${sel('Uniones', 'tierra.union', Object.entries(M.UNIONES).map(([k, u]) => [k, u.nombre]))}
           ${inp('Tiempo de falla (s)', 'tierra.t')}${inp('Corriente de falla (kA)', 'tierra.If', { ph: 'Ik calculada' })}
           ${inp('ρ equivalente manual (Ω·m)', 'tierra.rhoManual', { ph: 'opcional' })}${sel('Tensión de seguridad VS', 'tierra.VS', [['50', '50 V (seco)'], ['24', '24 V (húmedo)']])}
-          ${inp('I0 de la protección (A)', 'tierra.I0', { ph: 'ej. 0,03' })}</div>
+          ${inp('I0 de la protección (A)', 'tierra.I0', { ph: 'ej. 0,03' })}</div>`
+        : `<h4>Electrodo</h4>
+        <div class="g2">${inp('Resistividad del terreno ρ (Ω·m)', 'tierra.rhoManual', { ph: 'medida o tabla 6.2' })}${ti.electrodo === 'placa' ? inp('Perímetro de la placa (m)', 'tierra.Pe') : inp('Largo L (m)', 'tierra.Le')}
+          ${sel('Tensión de seguridad VS', 'tierra.VS', [['50', '50 V (seco)'], ['24', '24 V (húmedo)']])}${inp('I0 de la protección (A)', 'tierra.I0', { ph: 'ej. 0,03' })}</div>
+        <p class="tref">Usa la resistividad medida (Wenner o Schlumberger a una separación parecida al largo del electrodo) o un valor de la tabla 6.2. Con diferencial, I0 es su sensibilidad.</p>`}
         <div class="result memo-r" id="r-ti"></div>`)}
       ${det('res', 'Resumen y PDF', `<div class="result memo-r" id="r-res"></div>
         <div class="actions"><button type="button" id="mm-pdf">Guardar PDF</button><button type="button" id="mm-share" class="ghost">Compartir</button></div>
@@ -135,14 +154,15 @@ export function vistaMemoria(host, state, save, setTitle) {
     if (!a.ftValido) avisos.push('Temperatura fuera de la tabla 4.7 (5 a 60 °C): se usó ft = 1.');
     if (a.Id == null && a.In > 0) avisos.push('La corriente supera el disyuntor más grande de la lista.');
     if (a.S == null && a.Id != null) avisos.push('Ninguna sección de la tabla 4.4 alcanza para ese método: divide en conductores en paralelo o cambia el método.');
+    if (a.IdBajo) avisos.push(`El disyuntor elegido (${a.Id} A) es menor que Ic = ${fmt(a.Ic, 1)} A.`);
     if (a.porCaida) avisos.push(`Sección aumentada de ${secTxt(a.Scap)} a ${secTxt(a.S)} para no pasar del 3 % acumulado.`);
     return `${tabla}
       <table class="kv">
         <tr><td>Potencia de demanda${t.hijos.length ? ' (incluye tableros que alimenta)' : ''}</td><td>${fmt(t.Pd / 1000, 2)} kW</td></tr>
         <tr><td>FP del alimentador${a.fp > a.fpReal + 1e-6 ? ' (corregido por el banco)' : ''}</td><td>${fmt(a.fp, 3)}</td></tr>
         <tr><td>In = P / (${a.U === d.V && t.tablero.fases !== '1' ? '√3 · ' : ''}${fmt(a.U, 0)} V · FP)</td><td>${fmt(a.In, 1)} A</td></tr>
-        <tr><td>Ic = 1,25 · In</td><td>${fmt(a.Ic, 1)} A</td></tr>
-        <tr><td>Disyuntor</td><td>${a.Id ?? '–'} A</td></tr>
+        <tr><td>Ic = ${fmt(a.kc)} · In</td><td>${fmt(a.Ic, 1)} A</td></tr>
+        <tr><td>Disyuntor${a.IdManual ? ' (elegido)' : ''}</td><td>${a.Id ?? '–'} A</td></tr>
         <tr><td>It = ${a.Id ?? '–'} / (ft ${fmt(a.ft)} · fa ${fmt(a.fa)} · fs ${fmt(a.fs)})</td><td>${fmt(a.It, 1)} A</td></tr>
         <tr><td>Sección (tabla 4.4: ${a.It4_4 ?? '–'} A)</td><td>${secTxt(a.S)}</td></tr>
         <tr><td>Caída del alimentador</td><td>${fmt(a.pct, 2)} %</td></tr>
@@ -154,7 +174,13 @@ export function vistaMemoria(host, state, save, setTitle) {
   function htmlFP() {
     const r = ultimo.tab; const f = r.fp; const d = r.datos;
     if (!(r.P > 0)) return '<p class="placeholder">Completa el cuadro de cargas.</p>';
+    if (!d.banco && f.cumple) {
+      return `<div class="big">FP ${fmt(f.fp, 3)} ${ok(true, '≥ 0,93')}</div>
+        <table class="kv"><tr><td>P de demanda</td><td>${fmt(r.P / 1000, 2)} kW</td></tr><tr><td>Q</td><td>${fmt(r.Q / 1000, 2)} kvar</td></tr><tr><td>S = √(P² + Q²)</td><td>${fmt(f.S / 1000, 2)} kVA</td></tr></table>
+        <p class="note">El factor de potencia cumple el mínimo de 0,93: no se requiere banco de condensadores.</p>`;
+    }
     return `<div class="big">FP ${fmt(f.fp, 3)} ${ok(f.cumple, '≥ 0,93', '< 0,93')}</div>
+      ${!d.banco ? '<p class="warn-s">⚠️ El FP es menor que 0,93: marca el banco de condensadores en Datos generales o corrige las cargas.</p>' : ''}
       <table class="kv">
         <tr><td>P de demanda en el empalme</td><td>${fmt(r.P / 1000, 2)} kW</td></tr>
         <tr><td>Q</td><td>${fmt(r.Q / 1000, 2)} kvar</td></tr>
@@ -170,8 +196,19 @@ export function vistaMemoria(host, state, save, setTitle) {
 
   function htmlCC() {
     const r = ultimo.cc;
-    if (!r) return '<p class="placeholder">Ingresa los datos del transformador.</p>';
+    if (!r) return `<p class="placeholder">${m().cc?.modo === 'empalme' ? 'Ingresa la Ik en el empalme que informa la distribuidora.' : 'Ingresa los datos del transformador.'}</p>`;
     const cab = r.cables.map((c) => `<tr><td>${esc(c.nombre)} (${fmt(c.L)} m, ${fmt(c.S)} mm²)</td><td>${fmt(c.R, 2)}</td><td>${fmt(c.X, 2)}</td></tr>`).join('');
+    const puntos = `<h4>Corriente de cortocircuito en cada punto</h4>
+      <table class="kv">${r.puntos.map((p) => `<tr><td>${esc(p.nombre)}</td><td>${fmt(p.Ik, 2)} kA</td></tr>`).join('')}</table>`;
+    if (r.modo === 'empalme') {
+      return `<div class="big">Ik = ${fmt(r.Ik3, 2)} kA</div>
+      <table class="grid memo-t"><tr><th>Elemento</th><th>R mΩ</th><th>X mΩ</th></tr>
+        <tr><td>Red hasta el empalme (Ik ${fmt(r.IkEmp, 2)} kA)</td><td>0</td><td>${fmt(r.Zup, 2)}</td></tr>
+        ${cab}<tr class="tot"><td>Total (Z = ${fmt(r.Z, 2)} mΩ)</td><td>${fmt(r.R, 2)}</td><td>${fmt(r.X, 2)}</td></tr></table>
+      ${puntos}
+      <p class="formula">Z red = c · U / (${r.tri ? '√3 · ' : ''}Ik empalme)<br>R cable = ${r.tri ? '' : '2 · '}ρ · L / S (ρ = 0,018) · X cable = ${r.tri ? '' : '2 · '}x · L<br>Ik = c · U / (${r.tri ? '√3 · ' : ''}Z), U = ${fmt(r.U, 0)} V</p>
+      <p class="note">${r.tri ? 'Cortocircuito trifásico.' : 'Cortocircuito fase-neutro: los cables se cuentan ida y vuelta.'} El poder de corte de cada protección debe ser mayor que la Ik del punto donde se instala.</p>`;
+    }
     return `<div class="big">Ik3 = ${fmt(r.Ik3, 2)} kA</div>
       <table class="grid memo-t"><tr><th>Elemento</th><th>R mΩ</th><th>X mΩ</th></tr>
         <tr><td>Red (Sk = ${fmt(r.Skred / 1e6, 1)} MVA)</td><td>${fmt(r.Rred, 2)}</td><td>${fmt(r.Xred, 3)}</td></tr>
@@ -230,6 +267,14 @@ export function vistaMemoria(host, state, save, setTitle) {
         <div class="big">R = ${fmt(s.R, 2)} Ω</div>
         <table class="kv">${r.criterios.map((c) => `<tr><td>${c.texto}</td><td>${fmt(c.max, 1)} Ω ${ok(c.cumple)}</td></tr>`).join('')}</table>
         <p class="note">El límite de 5 Ω corresponde a la tierra de servicio cuando la instalación tiene subestación propia. Para la tierra de protección manda RTP ≤ VS / I0; con diferencial, I0 es su sensibilidad.</p>`);
+    } else if (r.electrodo !== 'malla') {
+      if (r.R != null) {
+        const f = { pica: 'R = ρ / L', placa: 'R = 0,8 · ρ / P', horizontal: 'R = 2 · ρ / L' }[r.electrodo];
+        partes.push(`<h4>${M.ELECTRODOS[r.electrodo].split(' (')[0]}</h4><p class="formula">${f}, con ρ = ${fmt(r.rho, 1)} Ω·m</p>
+          <div class="big">R = ${fmt(r.R, 2)} Ω</div>
+          <table class="kv">${r.criterios.map((c) => `<tr><td>${c.texto}</td><td>${fmt(c.max, 1)} Ω ${ok(c.cumple)}</td></tr>`).join('')}</table>
+          <p class="note">Es una estimación (RIC N°06, tabla 6.4). El valor se debe medir al poner en servicio.</p>`);
+      } else partes.push('<p class="placeholder">Ingresa la resistividad del terreno y el largo del electrodo.</p>');
     } else if (!r.by && !r.med.length) {
       partes.push('<p class="placeholder">Ingresa las mediciones, las capas del terreno y las medidas de la malla.</p>');
     } else if (!r.sw) {
@@ -246,10 +291,10 @@ export function vistaMemoria(host, state, save, setTitle) {
       <table class="kv">
         <tr><td>Potencia instalada</td><td>${fmt(tab.Pinst / 1000, 2)} kW</td></tr>
         <tr><td>Potencia de demanda</td><td>${fmt(tab.P / 1000, 2)} kW</td></tr>
-        <tr><td>Factor de potencia</td><td>${fmt(tab.fp.fp, 3)}${tab.fp.Qc > 0 ? ` → banco de ${fmt(tab.fp.Qc / 1000, 1)} kvar` : ''}</td></tr>
+        <tr><td>Factor de potencia</td><td>${fmt(tab.fp.fp, 3)}${tab.fp.Qc > 0 && (tab.datos.banco || !tab.fp.cumple) ? ` → banco de ${fmt(tab.fp.Qc / 1000, 1)} kvar` : ''}</td></tr>
         ${cc ? `<tr><td>Cortocircuito en el último punto</td><td>${fmt(cc.Ik3, 2)} kA</td></tr>` : ''}
         ${bd ? `<tr><td>Ocupación de bandeja</td><td>${fmt(bd.pct, 1)} %</td></tr>` : ''}
-        ${ti.sw ? `<tr><td>Resistencia de la malla</td><td>${fmt(ti.sw.R, 2)} Ω</td></tr>` : ''}
+        ${ti.R != null ? `<tr><td>Resistencia de puesta a tierra</td><td>${fmt(ti.R, 2)} Ω</td></tr>` : ''}
       </table>`;
   }
 
@@ -279,6 +324,7 @@ export function vistaMemoria(host, state, save, setTitle) {
     'bandeja.cables': () => ({ id: nuevoId(), nombre: '', D: '', n: '1' }),
     'tierra.med': () => { const l = m().tierra.med; const a = l[l.length - 1]; return { id: nuevoId(), n: '', a: a?.a || '1', R: '' }; },
     'tierra.capas': () => ({ id: nuevoId(), E: '', rho: '' }),
+    canalizaciones: () => ({ id: nuevoId(), nombre: '', conductor: '', ducto: '', largo: '', tipo: '' }),
   };
 
   app.oninput = (e) => {
@@ -294,8 +340,10 @@ export function vistaMemoria(host, state, save, setTitle) {
     if (e.target.tagName !== 'SELECT') return;
     set(p, e.target.value);
     if (e.target.hasAttribute('data-re')) {
-      const i = Number(p.split('.')[1]); const t = m().tableros[i];
-      if (!(t.metodo in (AMPACIDAD[t.tipo] || {}))) t.metodo = 'B1';
+      if (p.startsWith('tableros.')) {
+        const t = m().tableros[Number(p.split('.')[1])];
+        if (!(t.metodo in (AMPACIDAD[t.tipo] || {}))) t.metodo = 'B1';
+      }
       render(); return;
     }
     actualizar();

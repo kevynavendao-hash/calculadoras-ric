@@ -2,6 +2,8 @@
 import { TIPOS_INSTALACION, RECINTOS, CANALIZACIONES, minimosRecinto, calcularInstalacion } from './instalacion.js';
 import { diagramaUnilineal } from './unilineal.js';
 import { montarPlano } from './plano-ui.js';
+import { estimacionDesdeEstado } from './plano.js';
+import { memoriaDesdeInstalacion } from './memoria.js';
 import { esNativo, guardarArchivo, compartirArchivo } from './nativo.js';
 
 const fmt = (x, d = 2) => (x == null || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d }));
@@ -143,6 +145,8 @@ export function vistaAsistente(app, state, save, setTitle) {
       out.innerHTML = resultado(r, p, s._ej);
       const bi = out.querySelector('#unifilar-img');
       if (bi) bi.onclick = () => exportarUnilineal(r, p, out.querySelector('#unifilar-msg'));
+      const bm = out.querySelector('#a-memoria');
+      if (bm) bm.onclick = () => llevarAMemoria(bm, r, p);
       try {
         montarPlano(out.querySelector('#plano-slot'), { s, r, guardar: save, recalcular: (sc = false) => { sincronizarForm(); recalc(sc); } });
       } catch (err) { console.error(err); }
@@ -210,6 +214,30 @@ export function vistaAsistente(app, state, save, setTitle) {
     app.querySelectorAll('[data-ej]').forEach((b) => { b.onclick = () => { state.instalacion = structuredClone(EJEMPLOS[b.dataset.ej].datos); state.instalacion._ej = b.dataset.ej; save(); vistaAsistente(app, state, save, setTitle); setTimeout(() => document.getElementById('calcular').click(), 0); }; });
     document.getElementById('calcular').onclick = () => recalc();
     document.getElementById('limpiar').onclick = () => { state.instalacion = VACIO(); save(); vistaAsistente(app, state, save, setTitle); };
+  }
+
+  // Pasa el proyecto a "Memoria de cálculo". Si allá hay otro proyecto, pide un segundo toque.
+  function llevarAMemoria(b, r, p) {
+    const actual = state.memoria;
+    const conDatos = actual && actual.origen !== 'instalacion' && (actual.tableros || []).some((t) => (t.circuitos || []).length);
+    if (conDatos && b.dataset.conf !== '1') {
+      b.dataset.conf = '1'; const orig = b.textContent;
+      b.textContent = 'Reemplaza la memoria que tienes abierta. Toca otra vez para confirmar.';
+      setTimeout(() => { if (b.isConnected && b.dataset.conf === '1') { delete b.dataset.conf; b.textContent = orig; } }, 4000);
+      return;
+    }
+    let est = null;
+    try { est = estimacionDesdeEstado(s, r); } catch (err) { console.error(err); }
+    const m = memoriaDesdeInstalacion(p, r, est, { tipo: r.tipoInfo.nombre.split(' (')[0], canal: CANALIZACIONES });
+    if (actual?.info) { m.info.autor = actual.info.autor || ''; if (actual.origen === 'instalacion') Object.assign(m.info, { proyecto: actual.info.proyecto || m.info.proyecto, cliente: actual.info.cliente || '', direccion: actual.info.direccion || '' }); }
+    if (actual?.origen === 'instalacion') {
+      // Conserva lo que se completó en la memoria (cortocircuito y tierra) al volver a traer el proyecto
+      if (actual.cc?.IkEmp) m.cc.IkEmp = actual.cc.IkEmp;
+      if (actual.tierra) m.tierra = { ...m.tierra, ...actual.tierra };
+    }
+    state.memoria = m;
+    save();
+    location.hash = '#/memoria';
   }
 
   function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
@@ -295,6 +323,12 @@ function resultado(r, p, ej) {
       <tr><td>Caída de tensión</td><td>${fmt(al.caidaMm)} % (máx. 3%)</td></tr></table>
       <p class="ref">📘 RIC N°03 5.1.2 y 5.1.3, RIC N°04 tablas 4.2, 4.4 (90 °C), 4.19 y 4.21, RIC N°06 anexo 6.7.</p>`
     : '<p class="placeholder">Indica el largo del alimentador para dimensionarlo.</p>'}
+  </div>
+
+  <div class="result">
+    <h3>Memoria de cálculo</h3>
+    <p class="note">Lleva este proyecto a la memoria de cálculo: cuadro de cargas, alimentador, caída de tensión de cada circuito${p.largoCircuito ? '' : ' (con el largo del plano o el típico)'}, canalizaciones y puesta a tierra. Ahí completas la Ik del empalme y la resistividad del terreno, y generas el PDF.</p>
+    <div class="actions"><button type="button" id="a-memoria">📐 Abrir en Memoria de cálculo</button></div>
   </div>
 
   <div class="result">
