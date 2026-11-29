@@ -1,2 +1,7 @@
 node_modules/
 *.zip
+www/
+*.p12
+*.jks
+*.keystore
+!android/firma/calculadoras-ric.p12

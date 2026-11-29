@@ -7,6 +7,7 @@ import {
 import { calcularInstalacion } from './instalacion.js';
 import { paramsDesdeEstado } from './asistente.js';
 import { generarPDF, nombreArchivo, fechaLarga, sumarDias } from './pdf-cotizacion.js';
+import { esNativo, guardarArchivo, compartirArchivo, abrirExterno } from './nativo.js';
 
 const KEY = 'ric-cotiz-v1';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -472,7 +473,7 @@ function editor(app, c, ctx) {
         `Válida hasta el ${fechaLarga(sumarDias(c.fecha, c.validez))}.`, 'Te envío el detalle en PDF.'].filter(Boolean).join('\n');
       let tel = String(cl.telefono || '').replace(/\D/g, '');
       if (tel.length === 9 && tel.startsWith('9')) tel = '56' + tel;
-      window.open(`https://wa.me/${tel}?text=${encodeURIComponent(txt)}`, '_blank');
+      abrirExterno(`https://wa.me/${tel}?text=${encodeURIComponent(txt)}`);
       if (c.estado === 'borrador') { c.estado = 'enviada'; guardar(); }
     };
     app.querySelector('#guardarprecios').onclick = () => {
@@ -553,6 +554,19 @@ function editor(app, c, ctx) {
     let blob;
     try { blob = (await generarPDF(c, p)).output('blob'); } catch (err) { console.error(err); msg('No se pudo generar el PDF. Abre la app con internet una vez para descargar el generador.'); return; }
     const nombre = nombreArchivo(c);
+    const enviada = () => { if (c.estado === 'borrador') { c.estado = 'enviada'; guardar(); } };
+    if (esNativo()) {
+      const titulo = `Cotización N° ${c.numero}`;
+      try {
+        if (modo === 'compartir') { await compartirArchivo(blob, nombre, titulo); msg('Listo.'); enviada(); return; }
+        await guardarArchivo(blob, nombre);
+        msg(`PDF guardado en Mis archivos › Documentos › Calculadoras RIC (${nombre}). Para enviarlo, toca Compartir.`);
+      } catch (err) {
+        console.error(err);
+        try { await compartirArchivo(blob, nombre, titulo); msg('Elige dónde guardar o enviar el PDF.'); } catch { msg('No se pudo guardar el PDF.'); }
+      }
+      return;
+    }
     const file = new File([blob], nombre, { type: 'application/pdf' });
     if (modo === 'compartir' && navigator.canShare?.({ files: [file] })) {
       try { await navigator.share({ files: [file], title: `Cotización N° ${c.numero}` }); msg('Listo.'); if (c.estado === 'borrador') { c.estado = 'enviada'; guardar(); } return; } catch (e) { if (e.name === 'AbortError') { msg(''); return; } }

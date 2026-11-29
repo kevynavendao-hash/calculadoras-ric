@@ -1,1 +1,21 @@
-{ "name": "calculadoras-ric", "private": true, "type": "module", "scripts": { "test": "node --test tests/*.test.mjs" } }
+{
+  "name": "calculadoras-ric",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "www": "node tools/www.mjs",
+    "android": "node tools/www.mjs && npx cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/share": "^8.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3"
+  }
+}

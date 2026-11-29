@@ -4,6 +4,7 @@ import { vistaAsistente } from './asistente.js';
 import { vistaBuscador } from './buscador.js';
 import { guiaMedicion, NOTA_RIC_MEDICION } from './medicion.js';
 import { rutaCotizaciones, destinoAtras } from './cotizaciones.js';
+import { esNativo, iniciarNativo, versionNueva, abrirExterno, APK_URL } from './nativo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -362,12 +363,24 @@ const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); }
 function home() {
   $('#title').textContent = 'Calculadoras RIC';
   $('#back').hidden = true;
-  app.innerHTML = `<p class="intro">Cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC.</p>
+  app.innerHTML = `<div id="aviso-app"></div><p class="intro">Cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC.</p>
     <a class="hero" href="#/instalacion"><span class="ic">🏗️</span><span><b>Nueva instalación</b><small>Responde unas preguntas y obtén circuitos, protecciones, tablero, conductores, ductos y materiales según RIC.</small></span></a>
     <a class="hero cot-hero" href="#/cotizaciones"><span class="ic">🧾</span><span><b>Cotizaciones</b><small>Arma cotizaciones profesionales de instalaciones y mantenciones, con IVA o boleta de honorarios, y envíalas en PDF.</small></span></a>
     <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
     <div class="tiles">${CALCS.map((c) => `<a class="tile" href="#/${c.id}"><span class="ic">${c.icon}</span><b>${c.titulo}</b><small>${c.sub}</small></a>`).join('')}</div>
     <p class="disclaimer">Herramienta de apoyo. Los resultados no reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>`;
+  avisoVersion();
+}
+
+// En la app Android: avisa si hay un APK más nuevo publicado
+let versionWeb;
+async function avisoVersion() {
+  if (!esNativo()) return;
+  versionWeb ??= await versionNueva();
+  const el = $('#aviso-app');
+  if (!versionWeb || !el) return;
+  el.innerHTML = `<button type="button" class="aviso-app">⬆ Hay una versión nueva de la app (${versionWeb}). Toca aquí para descargarla e instalarla encima: tus datos se mantienen.</button>`;
+  el.firstChild.onclick = () => abrirExterno(APK_URL);
 }
 
 function fieldHTML(f, v) {
@@ -465,6 +478,9 @@ $('#back').onclick = () => { location.hash = location.hash.startsWith('#/cotizac
 window.addEventListener('hashchange', route);
 route();
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+// Botón atrás de Android: hace lo mismo que la flecha ‹ y, en el inicio, minimiza la app
+iniciarNativo({ atras: (salir) => { const b = $('#back'); if (!b.hidden) b.click(); else salir(); } });
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !esNativo()) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }

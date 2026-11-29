@@ -55,3 +55,14 @@ npm test
 - `cotizacion.js`, `cotizaciones.js`, `pdf-cotizacion.js`: cotizaciones y PDF.
 - `app.js`: interfaz.
 - `sw.js`, `manifest.webmanifest`: funcionamiento sin conexión e instalación.
+
+## App Android
+
+La misma app empaquetada con [Capacitor](https://capacitorjs.com/) en `android/`. Funciona sin navegador y sin internet; el PDF se guarda en *Documentos › Calculadoras RIC* o se comparte con el menú de Android.
+
+- `npm run android` copia la app web a `www/` y la sincroniza con el proyecto Android.
+- GitHub Actions (`.github/workflows/android.yml`) compila el APK. Al subir una etiqueta `vX.Y.Z` igual a `version.json`, lo firma y lo publica en *Releases* como `calculadoras-ric.apk`.
+- La firma usa `android/firma/calculadoras-ric.p12` (cifrado) y el secreto `ANDROID_KEY_PASSWORD` del repositorio.
+- Para una versión nueva: subir `version.json`, hacer commit y crear la etiqueta. La app instalada avisa cuando la versión publicada en GitHub Pages es mayor que la suya.
+- `tools/iconos_android.py` regenera los íconos y pantallas de inicio.
+

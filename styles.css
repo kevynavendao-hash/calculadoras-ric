@@ -110,3 +110,4 @@ textarea{width:100%;font:inherit;font-size:15px;padding:10px 12px;border-radius:
 .step input{width:46px;text-align:center;font-size:15px;padding:6px 2px}
 #pkadd:disabled{opacity:.5}
 .g2.gastos{align-items:end}
+.aviso-app{display:block;width:100%;font:inherit;font-size:14px;font-weight:600;text-align:left;padding:12px 14px;margin:0 0 12px;border:0;border-radius:12px;background:var(--acc);color:#14202b;cursor:pointer}
