@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calcularInstalacion } from '../instalacion.js';
-import { dimensiones, repartir, prepararPlano, estimarRecorridos, estimacionDesdeEstado, CONDUCTORES, HOLGURA } from '../plano.js';
+import { dimensiones, repartir, prepararPlano, estimarRecorridos, estimacionDesdeEstado, asignarLetras, letra, CONDUCTORES, HOLGURA } from '../plano.js';
 import { materialesDesdeInstalacion } from '../cotizacion.js';
 import { paramsDesdeEstado } from '../asistente.js';
 
@@ -88,7 +88,8 @@ test('recorridos: cada punto va a un solo circuito y los metros son coherentes',
   for (const c of e.lista) {
     assert.ok(c.puntos > 0, c.id);
     assert.ok(c.canal > 0 && c.masLejano > 0 && c.masLejano <= c.canal, c.id);
-    assert.ok(Math.abs(c.cable - c.canal * CONDUCTORES * HOLGURA) <= CONDUCTORES * HOLGURA + 1, c.id);
+    if (c.tipo !== 'Iluminación') assert.ok(Math.abs(c.cable - c.canal * CONDUCTORES * HOLGURA) <= CONDUCTORES * HOLGURA + 1, c.id);
+    else assert.ok(c.cable >= c.canal * 2 * HOLGURA - 1 && c.cable <= (c.canal * CONDUCTORES + c.retorno) * HOLGURA + 1, c.id);
     assert.equal(c.tramos.length, c.puntos);
   }
   assert.equal(e.total.canal, e.lista.reduce((a, c) => a + c.canal, 0));
@@ -131,7 +132,62 @@ test('cotización: con el plano activo usa sus metros; sin él, el largo típico
   const ductos = items.filter((x) => /^Tubería/.test(x.desc) && !/alimentador/.test(x.desc)).reduce((a, x) => a + x.cant, 0);
   assert.ok(ductos >= est.total.canal && ductos < est.total.canal + 5 * 3);
   assert.match(descripcion, /desde el plano/);
+  assert.equal(items.find((x) => /^Interruptor de iluminación/.test(x.desc)).cant, est.interruptores);
   const sin = materialesDesdeInstalacion(r, p).items.find((x) => x.desc === Object.keys(porConductor)[0]);
   assert.ok(sin);
   assert.doesNotMatch(materialesDesdeInstalacion(r, p).descripcion, /plano/);
+});
+
+test('letras: cada interruptor con su letra y los centros con la del interruptor de su recinto', () => {
+  assert.deepEqual([0, 1, 25, 26, 27].map(letra), ['a', 'b', 'z', 'aa', 'ab']);
+  const s = casa(); const r = calcular(s);
+  prepararPlano(s, r);
+  const conLuz = s.recintos.filter((x) => x.pts.c.length);
+  assert.deepEqual(conLuz.map((x) => x.let.i), conLuz.map((_, k) => [letra(k)]));
+  for (const x of conLuz) assert.ok(x.let.c.every((l) => l === x.let.i[0]));
+  // Un interruptor nuevo toma la primera letra libre; un centro con letra que no existe vuelve a la de su recinto
+  s.recintos[0].pts.i.push([0, 0.5]); s.recintos[0].let.i.push(null);
+  s.recintos[0].let.c[0] = 'zz';
+  prepararPlano(s, calcular(s));
+  assert.equal(s.recintos[0].pts.i.length, 2, 'se mantiene el interruptor agregado');
+  assert.equal(s.recintos[0].let.i[1], letra(conLuz.length));
+  assert.equal(s.recintos[0].let.c[0], 'a');
+  // Recintos sin centros no llevan interruptor
+  const sin = { recintos: [{ pts: { c: [], i: [] } }] }; asignarLetras(sin.recintos);
+  assert.deepEqual(sin.recintos[0].let, { i: [], c: [] });
+});
+
+// Living de 4 × 3 m: dos centros en (1; 1,5) y (3; 1,5), interruptor «a» en (2; 3), tablero en (0; 1,5), cielo a 2,4 m
+const living = (i = [[0.5, 1]], li = ['a']) => ({
+  salas: [{ i: 0, k: 0, nombre: 'Living', tipo: 'living', x: 0, y: 0, w: 4, h: 3, pts: { c: [[0.25, 0.5], [0.75, 0.5]], e: [], i }, let: { c: ['a', 'a'], i: li } }],
+  tablero: [0, 1.5], equipos: [], alto: 2.4,
+});
+const rLiving = { circuitos: [{ id: 'C1', tipo: 'Iluminación', partes: [{ nombre: 'Living', n: 2 }] }] };
+
+test('retornos: el interruptor baja con fase y retorno, y el retorno sigue a los centros de su letra', () => {
+  const c = estimarRecorridos(living(), rLiving).porCircuito.C1;
+  // alimentación 1 + 2 m y 0,9 m de bajada al tablero; interruptor: 2,5 m + 1,3 m de bajada; retorno entre centros 2 m
+  assert.equal(c.puntos, 3); assert.equal(c.interruptores, 1);
+  assert.equal(c.canal, Math.ceil(3.9 + 3.8));
+  assert.equal(c.cable, Math.ceil((3.9 * 3 + 3.8 * 2 + 2) * HOLGURA));
+  assert.equal(c.retorno, 2);
+  assert.equal(c.masLejano, Math.ceil(1 + 3.8 + 0.9));
+  // Combinación (dos interruptores «a»): 3 hilos a cada uno
+  const esc = estimarRecorridos(living([[0.5, 1], [0, 1]], ['a', 'a']), rLiving).porCircuito.C1;
+  assert.equal(esc.cable, Math.ceil((3.9 * 3 + 3.8 * 3 * 2 + 2) * HOLGURA));
+  // Cada centro con su propio interruptor: sin retorno entre centros
+  const m = living([[0.5, 1], [0.6, 1]], ['a', 'b']); m.salas[0].let.c = ['a', 'b'];
+  assert.equal(estimarRecorridos(m, rLiving).porCircuito.C1.retorno, 0);
+});
+
+test('retornos: un centro comandado desde otro recinto alarga el cable', () => {
+  const s = casa(); const r = calcular(s);
+  prepararPlano(s, r); s.plano.usar = true;
+  const antes = estimacionDesdeEstado(s, r);
+  const lejos = s.recintos.findIndex((x, k) => k > 2 && x.pts.c.length);
+  s.recintos[lejos].let.c = s.recintos[lejos].let.c.map(() => 'a'); // los centros del dormitorio se encienden desde el living
+  const despues = estimacionDesdeEstado(s, r);
+  const C = r.circuitos.find((c) => c.tipo === 'Iluminación').id;
+  assert.ok(despues.porCircuito[C].cable > antes.porCircuito[C].cable);
+  assert.equal(despues.interruptores, antes.interruptores);
 });

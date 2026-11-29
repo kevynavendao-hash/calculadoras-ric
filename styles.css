@@ -130,3 +130,4 @@ textarea{width:100%;font:inherit;font-size:15px;padding:10px 12px;border-radius:
 .plano-op{align-items:end;margin-top:8px}.plano-op .chk{margin-bottom:10px}
 .plano-tab th,.plano-tab td{font-size:13.5px}.plano-tab .tot td{border-top:2px solid var(--line)}
 .plano-ed{margin-top:8px}.plano-ed output{display:block;padding:8px 0;font-weight:600}
+.plano-l{font-style:italic;color:var(--ink)}

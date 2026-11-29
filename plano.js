@@ -70,6 +70,30 @@ export function repartir(tipo, n, w = 3, h = 3) {
   }).map(([a, b]) => [Math.round(a * 100) / 100, Math.round(b * 100) / 100]);
 }
 
+// Letras de comando: a, b, … z, aa, ab, …
+export const letra = (n) => (n < 26 ? '' : letra(Math.floor(n / 26) - 1)) + String.fromCharCode(97 + (n % 26));
+const ajustarLetras = (lista, n) => Array.from({ length: n }, (_, j) => (Array.isArray(lista) ? lista[j] ?? null : null));
+
+/**
+ * Cada interruptor lleva una letra y cada centro la letra del interruptor que lo enciende (convención de planos).
+ * Los interruptores nuevos toman la primera letra libre; un centro sin letra válida queda con la del primer
+ * interruptor de su recinto. Dos interruptores con la misma letra son una combinación (escalera).
+ */
+export function asignarLetras(recs) {
+  const usadas = new Set();
+  for (const rec of recs) {
+    rec.let ??= {};
+    rec.let.i = ajustarLetras(rec.let.i, rec.pts?.i?.length || 0);
+    rec.let.c = ajustarLetras(rec.let.c, rec.pts?.c?.length || 0);
+    rec.let.i.forEach((l) => l && usadas.add(l));
+  }
+  let n = 0;
+  const libre = () => { while (usadas.has(letra(n))) n++; const l = letra(n); usadas.add(l); return l; };
+  for (const rec of recs) rec.let.i = rec.let.i.map((l) => l || libre());
+  const deInterruptor = new Set(recs.flatMap((rec) => rec.let.i));
+  for (const rec of recs) rec.let.c = rec.let.c.map((l) => (l && deInterruptor.has(l) ? l : rec.let.i[0] || null));
+}
+
 const ajustar = (lista, tipo, n, w, h) => {
   const actual = Array.isArray(lista) ? lista.slice(0, n) : [];
   if (actual.length === n) return actual;
@@ -94,7 +118,8 @@ export function prepararPlano(s, r) {
   const salas = recs.map((rec, i) => {
     const d = dimensiones(rec);
     const det = r.recintos?.[i] || {};
-    const nC = det.nC || 0; const nE = det.nE || 0; const nI = nC ? 1 : 0;
+    // Al menos un interruptor si hay centros; los que agregue la persona se mantienen
+    const nC = det.nC || 0; const nE = det.nE || 0; const nI = nC ? Math.max(1, rec.pts?.i?.length || 0) : 0;
     rec.pts ??= {};
     rec.pts.c = ajustar(rec.pts.c, 'c', nC, d.w, d.h);
     rec.pts.e = ajustar(rec.pts.e, 'e', nE, d.w, d.h);
@@ -102,6 +127,8 @@ export function prepararPlano(s, r) {
     // i: posición entre los recintos calculados; k: posición en s.recintos
     return { i, k: idx[i], nombre: det.nombre || rec.nombre || rec.tipo, tipo: rec.tipo, x: rec.px, y: rec.py, w: d.w, h: d.h, pts: rec.pts };
   });
+  asignarLetras(recs);
+  salas.forEach((sa, i) => { sa.let = recs[i].let; });
   // Tablero: por defecto en la pared izquierda del primer recinto
   if (!Array.isArray(s.plano.tablero) && salas[0]) s.plano.tablero = [salas[0].x, r1(salas[0].y + Math.min(1, salas[0].h / 2))];
   // Equipos con circuito propio
@@ -116,7 +143,7 @@ export function prepararPlano(s, r) {
     if (e.px == null || e.py == null) {
       const dest = salas.find((x) => (COCINA.test(nombre) && x.tipo === 'cocina') || (BANO.test(nombre) && x.tipo === 'bano')) || salas[0];
       const n = equipos.length;
-      e.px = dest ? r1(dest.x + dest.w * (0.25 + 0.2 * (n % 3))) : n; e.py = dest ? r1(dest.y + dest.h * 0.75) : 0;
+      e.px = dest ? r1(dest.x + dest.w * (0.25 + 0.2 * (n % 3))) : n; e.py = dest ? r1(dest.y + dest.h * 0.92) : 0; // junto a la pared, sin tapar los centros
     }
     equipos.push({ k, nombre, x: e.px, y: e.py });
   }
@@ -157,7 +184,7 @@ export function estimarRecorridos(modelo, r) {
   const meter = (k, p) => { if (!pozo.has(k)) pozo.set(k, []); pozo.get(k).push(p); };
   for (const sala of modelo.salas) {
     for (const t of ['c', 'e', 'i']) {
-      (sala.pts[t] || []).forEach((f, j) => { const [x, y] = absoluto(sala, f); meter(`${sala.i}|${t}`, { x, y, tipo: t, sala: sala.i, j }); });
+      (sala.pts[t] || []).forEach((f, j) => { const [x, y] = absoluto(sala, f); meter(`${sala.i}|${t}`, { x, y, tipo: t, sala: sala.i, j, letra: sala.let?.[t]?.[j] ?? null }); });
     }
   }
   for (const e of modelo.equipos) meter(`q|${e.nombre}`, { x: e.x, y: e.y, tipo: 'q', k: e.k });
@@ -182,39 +209,78 @@ export function estimarRecorridos(modelo, r) {
 
   const T = { x: modelo.tablero[0], y: modelo.tablero[1], tipo: 't' };
   const bajT = bajada('t', alto);
-  const porCircuito = {}; const lista = [];
-  const interruptoresUsados = new Set();
-  (r.circuitos || []).forEach((c, ci) => {
+  const circuitos = r.circuitos || [];
+
+  // 1) Centros, enchufes y equipos de cada circuito
+  const feeds = circuitos.map((c) => {
     const tipoPunto = c.tipo === 'Iluminación' ? 'c' : 'e';
     const puntos = [];
     for (const parte of demanda.get(c) || []) {
       if (!parte.n) continue;
       const si = salaPorNombre.get(parte.nombre);
       const clave = si != null ? `${si}|${tipoPunto}` : `q|${parte.nombre}`;
-      const disp = pozo.get(clave) || [];
-      puntos.push(...disp.splice(0, si != null ? parte.n : 1));
-      if (si != null && tipoPunto === 'c' && !interruptoresUsados.has(si)) {
-        interruptoresUsados.add(si);
-        puntos.push(...(pozo.get(`${si}|i`) || []).splice(0));
-      }
+      puntos.push(...(pozo.get(clave) || []).splice(0, si != null ? parte.n : 1));
     }
-    const nodos = [T, ...puntos];
+    return puntos;
+  });
+
+  // 2) Cada interruptor va con el circuito de iluminación que tiene más centros con su letra
+  const luces = circuitos.map((c, ci) => (c.tipo === 'Iluminación' ? ci : -1)).filter((ci) => ci >= 0);
+  const interruptores = circuitos.map(() => []);
+  for (const sala of modelo.salas) {
+    for (const s of pozo.get(`${sala.i}|i`) || []) {
+      let mejor = -1; let nMejor = 0;
+      for (const ci of luces) {
+        const n = feeds[ci].filter((p) => p.tipo === 'c' && p.letra === s.letra).length;
+        if (n > nMejor) { mejor = ci; nMejor = n; }
+      }
+      if (mejor < 0) mejor = luces.find((ci) => feeds[ci].some((p) => p.sala === s.sala)) ?? luces[0] ?? -1;
+      if (mejor >= 0) interruptores[mejor].push(s);
+    }
+  }
+
+  // 3) Metros por circuito. Iluminación: fase, neutro y tierra entre el tablero y los centros; a cada interruptor
+  //    baja fase y retorno (3 hilos si es combinación) y el retorno sigue a los centros de su letra.
+  const porCircuito = {}; const lista = [];
+  circuitos.forEach((c, ci) => {
+    const feed = feeds[ci]; const sws = interruptores[ci];
+    const nodos = [T, ...feed];
     const { padre, desde, largo } = arbol(nodos);
-    const bajadas = puntos.reduce((a, p) => a + bajada(p.tipo, alto), 0);
-    const canal = puntos.length ? largo + bajadas + bajT : 0;
-    const masLejano = puntos.length ? Math.max(...puntos.map((p, j) => desde[j + 1] + bajada(p.tipo, alto))) + bajT : 0;
+    const bajadas = feed.reduce((a, p) => a + bajada(p.tipo, alto), 0);
+    const base = feed.length ? largo + bajadas + bajT : 0;
+    let canalSw = 0; let cableSw = 0; let lejos = feed.length ? Math.max(...feed.map((p, j) => desde[j + 1] + bajada(p.tipo, alto))) : 0;
+    const tramosSw = [];
+    for (const s of sws) {
+      const grupo = feed.filter((p) => p.tipo === 'c' && p.letra === s.letra);
+      const cand = grupo.length ? grupo : feed;
+      let dest = T; let jd = 0;
+      for (const p of cand) if (dest === T || manhattan(s, p) < manhattan(s, dest)) { dest = p; jd = nodos.indexOf(p); }
+      const seg = manhattan(s, dest) + bajada('i', alto);
+      const hilos = sws.filter((x) => x.letra === s.letra).length >= 2 ? 3 : 2;
+      canalSw += seg; cableSw += seg * hilos; tramosSw.push([dest, s]);
+      lejos = Math.max(lejos, desde[jd] + seg);
+    }
+    let retorno = 0;
+    for (const L of new Set(sws.map((s) => s.letra))) {
+      const g = feed.filter((p) => p.tipo === 'c' && p.letra === L);
+      if (g.length >= 2) retorno += arbol(g).largo;
+    }
+    const canal = base + canalSw;
+    const cable = (base * CONDUCTORES + cableSw + retorno) * HOLGURA;
+    const todos = [...feed, ...sws];
     const est = {
       id: c.id, tipo: c.tipo, nombre: c.tipo === 'Equipo dedicado' ? (c.partes?.[0]?.nombre || c.tipo) : c.tipo.split(' (')[0],
-      color: COLORES[ci % COLORES.length], puntos: puntos.length,
-      canal: Math.ceil(canal), cable: Math.ceil(canal * CONDUCTORES * HOLGURA), masLejano: Math.ceil(masLejano),
-      tramos: padre.map((p, v) => (p >= 0 ? [nodos[p], nodos[v]] : null)).filter(Boolean),
-      nodos: puntos,
+      color: COLORES[ci % COLORES.length], puntos: todos.length, interruptores: sws.length,
+      canal: Math.ceil(canal), cable: Math.ceil(cable), retorno: Math.ceil(retorno), masLejano: todos.length ? Math.ceil(lejos + bajT) : 0,
+      tramos: [...padre.map((p, v) => (p >= 0 ? [nodos[p], nodos[v]] : null)).filter(Boolean), ...tramosSw],
+      nodos: todos,
     };
     porCircuito[c.id] = est; lista.push(est);
   });
   const total = { canal: lista.reduce((a, x) => a + x.canal, 0), cable: lista.reduce((a, x) => a + x.cable, 0) };
   const masLejano = lista.reduce((a, x) => Math.max(a, x.masLejano), 0);
-  return { porCircuito, lista, total, masLejano, alto };
+  const nInterruptores = lista.reduce((a, x) => a + x.interruptores, 0);
+  return { porCircuito, lista, total, masLejano, alto, interruptores: nInterruptores };
 }
 
 // Atajo para la cotización: estimación desde el estado guardado, sin modificarlo. Devuelve null si el plano no se usa.

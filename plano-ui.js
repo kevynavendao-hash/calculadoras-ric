@@ -28,13 +28,20 @@ export function montarPlano(slot, ctx) {
   // Recinto seleccionado (posición en s.recintos)
   const sel = () => (s.plano.sel != null && modelo.salas.some((x) => x.k === s.plano.sel) ? s.plano.sel : null);
   const salaDe = (k) => modelo.salas.find((x) => x.k === k);
+  // Interruptor elegido en el modo "Letras" (guardado como "recinto|n")
+  const swSel = () => {
+    const [k, j] = String(s.plano.sw ?? '').split('|').map(Number);
+    const sa = salaDe(k); const l = sa?.let?.i?.[j];
+    return l ? { sa, j, letra: l } : null;
+  };
+  let nuevoSw = null; // lugar tocado para agregar un interruptor
   const colorDe = new Map();
   est.lista.forEach((c) => c.nodos.forEach((n) => colorDe.set(n, c.color)));
 
   slot.innerHTML = `<div class="result plano-card">
     <h3>Plano y recorridos (aproximado)</h3>
     <p class="note">Ordena los recintos como quedan en la obra y ajusta sus medidas. Los centros, enchufes e interruptores se reparten solos y los puedes mover. Con eso calculo cuánta canalización y cable lleva cada circuito.</p>
-    <div class="seg plano-modo">${[['ver', 'Ver'], ['recintos', 'Mover recintos'], ['puntos', 'Mover puntos']].map(([k, l]) => `<button type="button" data-modo="${k}" class="${s.plano.modo === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg plano-modo">${[['ver', 'Ver'], ['recintos', 'Recintos'], ['puntos', 'Puntos'], ['letras', 'Letras a, b…']].map(([k, l]) => `<button type="button" data-modo="${k}" class="${s.plano.modo === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="plano-box">
       <div class="plano-wrap"><svg class="plano ${s.plano.modo !== 'ver' ? 'edit' : ''}" id="plano-svg" xmlns="http://www.w3.org/2000/svg"><g id="plano-g"></g></svg></div>
       <div class="plano-zoom"><button type="button" data-z="-1" aria-label="Alejar">−</button><button type="button" data-z="1" aria-label="Acercar">+</button></div>
@@ -45,6 +52,7 @@ export function montarPlano(slot, ctx) {
       <span><svg viewBox="-1 -1 2 2"><circle r=".45" fill="#fff" stroke="currentColor" stroke-width=".25"/><path d="M.3-.3.9-.9" stroke="currentColor" stroke-width=".25"/></svg> Interruptor</span>
       <span><svg viewBox="-1 -1 2 2"><rect x="-.8" y="-.8" width="1.6" height="1.6" fill="#fff" stroke="currentColor" stroke-width=".25"/><text y=".45" text-anchor="middle" font-size="1.2" fill="currentColor">Q</text></svg> Equipo</span>
       <span><svg viewBox="-1 -1 2 2"><rect x="-.9" y="-.5" width="1.8" height="1" fill="currentColor"/></svg> Tablero</span>
+      <span><b class="plano-l">a</b> Letra: el interruptor «a» enciende los centros «a»</span>
     </div>
     <div class="chips plano-circ">${est.lista.filter((c) => c.puntos).map((c) => `<span style="border-color:${c.color};color:${c.color}">● ${c.id} ${esc(c.nombre)}</span>`).join('')}</div>
     <div id="plano-sel"></div>
@@ -60,7 +68,7 @@ export function montarPlano(slot, ctx) {
     </table>
     <label class="chk"><input type="checkbox" id="plano-usar" ${s.plano.usar ? 'checked' : ''}> Usar estos metros en los materiales de la cotización</label>
     ${est.masLejano && Math.abs(est.masLejano - (num(s.largoCircuito) || 15)) >= 2 ? `<button type="button" class="add" id="plano-largo">Usar ${est.masLejano} m (el punto más lejano) como largo de circuito para la caída de tensión</button>` : ''}
-    <p class="note">Aproximado: recorridos en ángulo recto por el cielo desde el tablero, bajadas a enchufes (${coma(0.3)} m), interruptores (${coma(1.1)} m, RIC N°10 5.1.2.4) y equipos, ${3} conductores por circuito (fase, neutro y tierra) y 10% extra para conexiones. No incluye el alimentador ni desvíos por vigas o puertas: agrega un margen según la obra.</p>
+    <p class="note">Aproximado: recorridos en ángulo recto por el cielo desde el tablero, bajadas a enchufes (${coma(0.3)} m), interruptores (${coma(1.1)} m, RIC N°10 5.1.2.4) y equipos, fase, neutro y tierra en cada circuito y 10% extra para conexiones. En iluminación, a cada interruptor baja fase y retorno (3 hilos si dos interruptores tienen la misma letra, combinación) y el retorno sigue a los centros de su letra. Para un interruptor doble, pon dos interruptores juntos. No incluye el alimentador ni desvíos por vigas o puertas: agrega un margen según la obra.</p>
   </div>`;
 
   const svg = slot.querySelector('#plano-svg');
@@ -131,15 +139,20 @@ export function montarPlano(slot, ctx) {
         for (const [a, b] of c.tramos) L.push(`<polyline points="${a.x},${a.y} ${b.x},${a.y} ${b.x},${b.y}" fill="none" stroke="${c.color}" stroke-width=".05" stroke-dasharray=".15 .1" opacity=".75"/>`);
       }
     }
-    // Puntos
-    const hit = (attr, x, y) => (modo === 'puntos' ? `<circle ${attr} cx="${x}" cy="${y}" r=".45" fill="transparent"/>` : '');
+    // Puntos, con la letra de comando junto a interruptores y centros
+    const tocable = (t) => modo === 'puntos' || (modo === 'letras' && (t === 'c' || t === 'i'));
+    const hit = (attr, x, y, t) => (tocable(t) ? `<circle ${attr} cx="${x}" cy="${y}" r=".45" fill="transparent"/>` : '');
+    const sw = modo === 'letras' ? swSel() : null;
     for (const sa of modelo.salas) {
       for (const t of ['c', 'e', 'i']) {
         (sa.pts[t] || []).forEach((f, j) => {
           const [x, y] = absoluto(sa, f);
           const nodo = est.lista.flatMap((c) => c.nodos).find((n) => n.sala === sa.i && n.tipo === t && n.j === j);
+          const l = t === 'e' ? null : sa.let?.[t]?.[j];
+          if (sw && l === sw.letra) L.push(`<circle cx="${x}" cy="${y}" r="${t === 'i' ? 0.24 : 0.32}" fill="#f2a90055" stroke="#f2a900" stroke-width="${sw.sa === sa && sw.j === j && t === 'i' ? 0.09 : 0.05}"/>`);
           L.push(simbolo(t, x, y, nodo ? colorDe.get(nodo) : null));
-          H.push(hit(`data-pt="${sa.i}|${t}|${j}"`, x, y));
+          if (l) L.push(`<text x="${x + (t === 'i' ? 0.14 : 0.2)}" y="${y - (t === 'i' ? 0.14 : 0.18)}" font-size="${t === 'i' ? 0.32 : 0.28}" font-weight="700" font-style="italic" fill="#14202b">${esc(l)}</text>`);
+          H.push(hit(`data-pt="${sa.i}|${t}|${j}"`, x, y, t));
         });
       }
     }
@@ -147,19 +160,26 @@ export function montarPlano(slot, ctx) {
       const nodo = est.lista.flatMap((c) => c.nodos).find((x) => x.tipo === 'q' && x.k === e.k);
       L.push(simbolo('q', e.x, e.y, nodo ? colorDe.get(nodo) : null));
       L.push(`<text x="${e.x + 0.28}" y="${e.y + 0.1}" font-size=".24" fill="#5b6875">${esc(e.nombre)}</text>`);
-      H.push(hit(`data-pt="q|${n}"`, e.x, e.y));
+      H.push(hit(`data-pt="q|${n}"`, e.x, e.y, 'q'));
     });
     const [tx, ty] = modelo.tablero;
-    L.push(simbolo('t', tx, ty)); H.push(hit('data-pt="t"', tx, ty));
+    L.push(simbolo('t', tx, ty)); H.push(hit('data-pt="t"', tx, ty, 't'));
     // Escala
     L.push(`<g><line x1="${vb.x + 0.3}" y1="${vb.y + vb.h - 0.3}" x2="${vb.x + 1.3}" y2="${vb.y + vb.h - 0.3}" stroke="#14202b" stroke-width=".05"/><text x="${vb.x + 0.8}" y="${vb.y + vb.h - 0.4}" font-size=".24" text-anchor="middle" fill="#14202b">1 m</text></g>`);
     L.push('</g>');
     g.innerHTML = L.join('') + H.join('');
   }
 
+  const AYUDA = {
+    recintos: 'Toca un recinto para cambiar sus medidas. Arrástralo para moverlo y usa el cuadrado amarillo para cambiar su tamaño.',
+    puntos: 'Arrastra los centros, enchufes, interruptores, equipos o el tablero (T) a su lugar.',
+    letras: 'Toca un interruptor y después los centros que enciende: quedan con su misma letra. Para agregar otro interruptor, toca la pared del recinto donde va.',
+  };
   function panelSeleccion() {
-    const i = sel(); const box = slot.querySelector('#plano-sel');
-    if (i == null) { box.innerHTML = s.plano.modo === 'recintos' ? '<p class="min">Toca un recinto para cambiar sus medidas. Arrástralo para moverlo y usa el cuadrado amarillo para cambiar su tamaño.</p>' : ''; return; }
+    const box = slot.querySelector('#plano-sel');
+    if (s.plano.modo === 'letras') { panelLetras(box); return; }
+    const i = sel();
+    if (i == null) { box.innerHTML = AYUDA[s.plano.modo] ? `<p class="min">${AYUDA[s.plano.modo]}</p>` : ''; return; }
     const rec = s.recintos[i]; const d = dimensiones(rec);
     box.innerHTML = `<div class="rec plano-ed"><div class="rec-h"><b>${esc(salaDe(i)?.nombre || rec.tipo)}</b><button type="button" class="del" id="plano-x" aria-label="Cerrar">✕</button></div>
       <div class="g3"><label><span>Ancho (m)</span><input id="pl-w" inputmode="decimal" value="${coma(d.w)}"></label><label><span>Largo (m)</span><input id="pl-h" inputmode="decimal" value="${coma(d.h)}"></label><label><span>Superficie</span><output>${fmt(d.w * d.h)} m²</output></label></div>
@@ -170,6 +190,70 @@ export function montarPlano(slot, ctx) {
       const w = num(box.querySelector('#pl-w').value); const h = num(box.querySelector('#pl-h').value);
       if (w > 0 && h > 0) fijarMedidas(i, w, h);
     };
+  }
+  function panelLetras(box) {
+    const sw = swSel();
+    if (nuevoSw) {
+      const sa = salaDe(nuevoSw.k);
+      box.innerHTML = `<div class="rec plano-ed"><div class="rec-h"><b>${esc(sa?.nombre || '')}</b><button type="button" class="del" id="plano-x" aria-label="Cerrar">✕</button></div>
+        <div class="actions"><button type="button" id="pl-addsw">+ Agregar interruptor aquí</button></div></div>`;
+      box.querySelector('#plano-x').onclick = () => { nuevoSw = null; panelSeleccion(); };
+      box.querySelector('#pl-addsw').onclick = () => {
+        const rec = s.recintos[nuevoSw.k];
+        rec.pts.i.push(nuevoSw.f); rec.let.i.push(null); // la letra libre se asigna al recalcular
+        s.plano.sw = `${nuevoSw.k}|${rec.pts.i.length - 1}`; nuevoSw = null; s.plano.usar = true;
+        ctx.guardar(); ctx.recalcular();
+      };
+      return;
+    }
+    if (!sw) { box.innerHTML = `<p class="min">${AYUDA.letras}</p>`; return; }
+    const n = modelo.salas.reduce((a, x) => a + (x.let?.c || []).filter((l) => l === sw.letra).length, 0);
+    const otros = modelo.salas.reduce((a, x) => a + (x.let?.i || []).filter((l) => l === sw.letra).length, 0) - 1;
+    const enSala = (sw.sa.let?.i || []).length;
+    const letras = [...new Set([...Array.from({ length: 26 }, (_, k) => String.fromCharCode(97 + k)), sw.letra])];
+    box.innerHTML = `<div class="rec plano-ed"><div class="rec-h"><b>Interruptor «${esc(sw.letra)}» · ${esc(sw.sa.nombre)}</b><button type="button" class="del" id="plano-x" aria-label="Cerrar">✕</button></div>
+      <p class="min">Enciende ${n} ${n === 1 ? 'centro' : 'centros'}. Toca un centro para que quede con la letra «${esc(sw.letra)}».${otros > 0 ? ` Otro interruptor tiene la misma letra: se calcula como combinación (escalera).` : ''}</p>
+      <div class="g2"><label><span>Letra</span><select id="pl-letra">${letras.map((l) => `<option ${l === sw.letra ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <div class="actions"><button type="button" class="ghost" id="pl-quitar" ${enSala < 2 ? 'disabled title="Cada recinto con centros necesita al menos un interruptor"' : ''}>Quitar</button></div></div></div>`;
+    box.querySelector('#plano-x').onclick = () => { s.plano.sw = null; ctx.guardar(); dibujar(); panelSeleccion(); };
+    box.querySelector('#pl-letra').onchange = (ev) => {
+      const nueva = ev.target.value; const vieja = sw.letra;
+      sw.sa.let.i[sw.j] = nueva;
+      // Si ningún otro interruptor usa la letra anterior, sus centros pasan a la nueva
+      if (otros <= 0) for (const x of modelo.salas) x.let.c = x.let.c.map((l) => (l === vieja ? nueva : l));
+      s.plano.usar = true; ctx.guardar(); ctx.recalcular();
+    };
+    box.querySelector('#pl-quitar').onclick = () => {
+      if (enSala < 2) return;
+      sw.sa.pts.i.splice(sw.j, 1); sw.sa.let.i.splice(sw.j, 1);
+      s.plano.sw = null; s.plano.usar = true; ctx.guardar(); ctx.recalcular();
+    };
+  }
+  // Toque en el modo "Letras": elegir interruptor, asignar centro o preparar un interruptor nuevo
+  function tocarLetras(a) {
+    if (a.tipo === 'toqueSala') {
+      const { sa, p } = a;
+      let fx = clamp((p.x - sa.x) / sa.w, 0, 1); let fy = clamp((p.y - sa.y) / sa.h, 0, 1);
+      // se pega a la pared más cercana
+      const dist = [fx * sa.w, (1 - fx) * sa.w, fy * sa.h, (1 - fy) * sa.h];
+      const k = dist.indexOf(Math.min(...dist));
+      if (k === 0) fx = 0; else if (k === 1) fx = 1; else if (k === 2) fy = 0; else fy = 1;
+      nuevoSw = { k: sa.k, f: [Math.round(fx * 100) / 100, Math.round(fy * 100) / 100] };
+      s.plano.sw = null; dibujar(); panelSeleccion(); return;
+    }
+    nuevoSw = null;
+    const [a0, t, j] = a.id.split('|'); const sa = modelo.salas[a0];
+    if (t === 'i') {
+      const v = `${sa.k}|${j}`; s.plano.sw = s.plano.sw === v ? null : v;
+      ctx.guardar(); dibujar(); panelSeleccion(); return;
+    }
+    if (t === 'c') {
+      const sw = swSel();
+      if (!sw) { slot.querySelector('#plano-sel').innerHTML = '<p class="min warn-s">Primero toca el interruptor que enciende este centro.</p>'; return; }
+      if (sa.let.c[j] === sw.letra) return;
+      sa.let.c[j] = sw.letra; s.plano.usar = true;
+      ctx.guardar(); ctx.recalcular();
+    }
   }
   function fijarMedidas(i, w, h) {
     const rec = s.recintos[i];
@@ -196,6 +280,11 @@ export function montarPlano(slot, ctx) {
   svg.addEventListener('pointerdown', (ev) => {
     const modo = s.plano.modo; if (modo === 'ver') return;
     const t = ev.target.closest('[data-handle],[data-room],[data-pt]');
+    if (modo === 'letras' && t) {
+      arr = t.dataset.pt ? { tipo: 'toque', id: t.dataset.pt } : { tipo: 'toqueSala', sa: modelo.salas[t.closest('[data-room]').dataset.room], p: aPlano(ev) };
+      Object.assign(arr, { x0: ev.clientX, y0: ev.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop, mov: false });
+      ev.preventDefault(); svg.setPointerCapture(ev.pointerId); return;
+    }
     if (!t || (modo === 'puntos' && !t.dataset.pt)) { // zona vacía: desplaza el plano ampliado
       if (nivel() === 1) return;
       arr = { tipo: 'pan', x0: ev.clientX, y0: ev.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop, mov: false };
@@ -203,19 +292,26 @@ export function montarPlano(slot, ctx) {
     }
     const p = aPlano(ev);
     if (modo === 'recintos' && t.dataset.handle != null) {
-      const sa = modelo.salas[t.dataset.handle]; arr = { tipo: 'tam', sa, p0: p, w0: sa.w, h0: sa.h, mov: false };
+      const sa = modelo.salas[t.dataset.handle]; arr = { tipo: 'tam', sa, p0: p, w0: sa.w, h0: sa.h };
     } else if (modo === 'recintos' && t.closest('[data-room]')) {
-      const sa = modelo.salas[t.closest('[data-room]').dataset.room]; arr = { tipo: 'sala', sa, dx: p.x - sa.x, dy: p.y - sa.y, mov: false };
+      const sa = modelo.salas[t.closest('[data-room]').dataset.room]; arr = { tipo: 'sala', sa, dx: p.x - sa.x, dy: p.y - sa.y };
     } else if (modo === 'puntos' && t.dataset.pt) {
-      arr = { tipo: 'pt', id: t.dataset.pt, mov: false };
+      arr = { tipo: 'pt', id: t.dataset.pt };
     } else return;
+    Object.assign(arr, { x0: ev.clientX, y0: ev.clientY, mov: false });
     ev.preventDefault();
     svg.setPointerCapture(ev.pointerId);
   });
   svg.addEventListener('pointermove', (ev) => {
     if (!arr) return;
     if (arr.tipo === 'pan') { wrap.scrollLeft = arr.sl - (ev.clientX - arr.x0); wrap.scrollTop = arr.st - (ev.clientY - arr.y0); return; }
-    const p = aPlano(ev); arr.mov = true;
+    // Un toque con un leve temblor del dedo no cuenta como arrastre
+    if (!arr.mov && Math.hypot(ev.clientX - arr.x0, ev.clientY - arr.y0) < 6) return;
+    arr.mov = true;
+    if (arr.tipo === 'toque' || arr.tipo === 'toqueSala') { // en "Letras" arrastrar desplaza el plano ampliado
+      wrap.scrollLeft = arr.sl - (ev.clientX - arr.x0); wrap.scrollTop = arr.st - (ev.clientY - arr.y0); return;
+    }
+    const p = aPlano(ev);
     if (arr.tipo === 'sala') {
       const { sa } = arr; const [x, y] = pegar(sa.i, p.x - arr.dx, p.y - arr.dy, sa.w, sa.h);
       sa.x = x; sa.y = y; s.recintos[sa.k].px = x; s.recintos[sa.k].py = y;
@@ -239,6 +335,7 @@ export function montarPlano(slot, ctx) {
     if (!arr) return;
     const a = arr; arr = null;
     if (a.tipo === 'pan') return;
+    if (a.tipo === 'toque' || a.tipo === 'toqueSala') { if (!a.mov) tocarLetras(a); return; }
     if (!a.mov) { if (a.tipo === 'sala') { s.plano.sel = sel() === a.sa.k ? null : a.sa.k; ctx.guardar(); dibujar(); panelSeleccion(); } return; }
     s.plano.usar = true;
     if (a.tipo === 'tam') { fijarMedidas(a.sa.k, a.sa.w, a.sa.h); return; }
@@ -250,7 +347,7 @@ export function montarPlano(slot, ctx) {
   // ---------- Controles ----------
   slot.querySelector('.plano-modo').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-modo]'); if (!b) return;
-    s.plano.modo = b.dataset.modo; ctx.guardar();
+    s.plano.modo = b.dataset.modo; nuevoSw = null; ctx.guardar();
     slot.querySelectorAll('[data-modo]').forEach((x) => x.classList.toggle('on', x === b));
     svg.classList.toggle('edit', s.plano.modo !== 'ver');
     dibujar(); panelSeleccion();

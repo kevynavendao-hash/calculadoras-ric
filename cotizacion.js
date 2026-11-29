@@ -285,7 +285,8 @@ export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO, est = nul
   // Puntos
   const centros = r.recintos.reduce((a, x) => a + (x.nC || 0), 0);
   const enchufes = r.recintos.reduce((a, x) => a + (x.nE || 0), 0);
-  const recCentros = r.recintos.filter((x) => x.nC > 0).length;
+  // Interruptores: los del plano si se usa; si no, uno por recinto con centros
+  const recCentros = est?.interruptores ?? r.recintos.filter((x) => x.nC > 0).length;
   add('mat', 'Enchufe doble o triple 10/16 A con caja', 'un', enchufes);
   add('mat', 'Interruptor de iluminación con caja (revisar según comandos)', 'un', recCentros);
   add('mat', 'Caja de derivación para centro de iluminación', 'un', centros);
