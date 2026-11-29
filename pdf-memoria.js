@@ -1,0 +1,224 @@
+// PDF de la memoria de cálculo con jsPDF (vendor/jspdf.umd.min.js, licencia MIT).
+import { cargarJsPDF } from './pdf-cotizacion.js';
+import { METODOS } from './data.js';
+
+// Las fuentes estándar del PDF solo tienen caracteres latinos (WinAnsi)
+const MAPA = { 'Ω': 'ohm', 'φ': 'phi', 'η': 'eta', 'ρ': 'rho', '≤': '<=', '≥': '>=', 'Σ': 'Suma', 'π': 'pi', 'ω': 'w', '∞': 'inf', '−': '-', '→': '->', 'Δ': 'D', '“': '"', '”': '"', '‘': "'", '’': "'" };
+const t = (s) => String(s ?? '').replace(/√\(/g, 'raíz(').replace(/√([A-Za-z0-9]+)/g, 'raíz($1)').replace(/[Ωφηρ≤≥Σπω∞−→Δ“”‘’]/g, (c) => MAPA[c]).replace(/[^\x09\x0A\x0D\x20-\x7E -ÿ•–—€]/g, '');
+const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '-' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
+const AZUL = [15, 61, 94];
+const GRIS = [242, 244, 246];
+const LINEA = [210, 216, 222];
+
+export function nombreArchivoMemoria(m) {
+  const p = (m.info?.proyecto || 'proyecto').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'proyecto';
+  return `Memoria-de-calculo-${p}.pdf`;
+}
+
+export async function generarPDFMemoria(m, r) {
+  const jsPDF = await cargarJsPDF();
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const W = 210; const H = 297; const M = 15; const ANCHO = W - 2 * M;
+  let y = M;
+  const nueva = () => { doc.addPage(); y = M; };
+  const espacio = (h) => { if (y + h > H - 16) nueva(); };
+  const texto = (s, x, yy, o) => doc.text(Array.isArray(s) ? s.map(t) : t(s), x, yy, o);
+
+  const h1 = (s) => { espacio(14); y += 3; doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(...AZUL); texto(s, M, y); y += 2; doc.setDrawColor(...AZUL); doc.setLineWidth(0.4); doc.line(M, y, W - M, y); y += 5; doc.setTextColor(30); };
+  const h2 = (s) => { espacio(10); doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(30); texto(s, M, y); y += 5; };
+  const p = (s, o = {}) => {
+    doc.setFont('helvetica', o.bold ? 'bold' : o.mono ? 'courier' : 'normal'); doc.setFontSize(o.size || 9); doc.setTextColor(o.gris ? 100 : 30);
+    const ls = doc.splitTextToSize(t(s), ANCHO);
+    for (const l of ls) { espacio(4.5); doc.text(l, M, y); y += 4.2; }
+    y += o.sep ?? 1.5;
+  };
+  const kv = (filas) => {
+    doc.setFontSize(9);
+    for (const [k, v] of filas) {
+      espacio(5);
+      doc.setFont('helvetica', 'normal'); doc.setTextColor(60); texto(k, M, y);
+      doc.setFont('helvetica', 'bold'); doc.setTextColor(30); texto(v, W - M, y, { align: 'right' });
+      doc.setDrawColor(...LINEA); doc.setLineWidth(0.1); doc.line(M, y + 1.5, W - M, y + 1.5);
+      y += 5.2;
+    }
+    y += 2;
+  };
+  // Tabla con encabezado repetido en cada página. anchos en fracciones del ancho útil.
+  const tabla = (cab, filas, anchos, o = {}) => {
+    const ws = anchos.map((a) => a * ANCHO);
+    const alinear = (i) => (i === 0 ? 'left' : 'right');
+    const fila = (celdas, estilo) => {
+      doc.setFontSize(o.size || 8);
+      doc.setFont('helvetica', estilo === 'cab' || estilo === 'tot' ? 'bold' : 'normal');
+      const lineas = celdas.map((c, i) => doc.splitTextToSize(t(c), ws[i] - 2));
+      const h = Math.max(...lineas.map((l) => l.length)) * 3.6 + 1.8;
+      if (y + h > H - 16) {
+        nueva();
+        if (estilo !== 'cab') fila(cab, 'cab');
+        doc.setFontSize(o.size || 8);
+        doc.setFont('helvetica', estilo === 'cab' || estilo === 'tot' ? 'bold' : 'normal');
+      }
+      if (estilo === 'cab') { doc.setFillColor(...AZUL); doc.rect(M, y - 3.2, ANCHO, h, 'F'); doc.setTextColor(255); }
+      else if (estilo === 'tot') { doc.setFillColor(...GRIS); doc.rect(M, y - 3.2, ANCHO, h, 'F'); doc.setTextColor(30); }
+      else doc.setTextColor(30);
+      let x = M;
+      lineas.forEach((l, i) => {
+        const xx = alinear(i) === 'left' ? x + 1 : x + ws[i] - 1;
+        doc.text(l, xx, y, { align: alinear(i) });
+        x += ws[i];
+      });
+      doc.setDrawColor(...LINEA); doc.setLineWidth(0.1); doc.line(M, y - 3.2 + h, W - M, y - 3.2 + h);
+      y += h;
+    };
+    espacio(12);
+    fila(cab, 'cab');
+    filas.forEach((f) => fila(f.celdas || f, f.tot ? 'tot' : ''));
+    y += 3;
+  };
+
+  const info = m.info || {};
+  const d = r.tab.datos;
+
+  // ---------- Portada ----------
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.setTextColor(...AZUL);
+  texto('MEMORIA DE CÁLCULO', M, y + 4); y += 11;
+  doc.setFontSize(11); doc.setTextColor(30); texto(info.proyecto || 'Proyecto eléctrico', M, y); y += 7;
+  kv([
+    ...(info.cliente ? [['Cliente', info.cliente]] : []),
+    ...(info.direccion ? [['Dirección', info.direccion]] : []),
+    ...(info.autor ? [['Proyectista', info.autor]] : []),
+    ['Fecha', new Date().toLocaleDateString('es-CL', { day: 'numeric', month: 'long', year: 'numeric' })],
+  ]);
+
+  // ---------- 1. Datos ----------
+  h1('1. Datos generales');
+  kv([
+    ['Tensión entre fases / fase-neutro', `${fmt(d.V, 0)} V / ${fmt(d.Vf, 0)} V`],
+    ['Frecuencia', `${fmt(d.f, 0)} Hz`],
+    ['Factor de potencia a lograr', fmt(d.fpObj)],
+    ['Resistividad del cobre (caída de tensión)', `${fmt(d.rho, 4)} ohm·mm²/m`],
+  ]);
+
+  // ---------- 2. Cuadro de cargas ----------
+  h1('2. Cuadro de cargas');
+  p('Corriente: trifásica I = P / (√3 · V · cos φ), monofásica I = P / (V · cos φ). En motores P es la potencia absorbida, P = P eje / η. Potencia reactiva Q = P · tan φ.', { gris: true });
+  for (const tb of r.tab.tableros) {
+    if (!tb.circ.length) continue;
+    h2(`${tb.nombre}`);
+    tabla(['Circuito', 'F', 'Cant.', 'Centros', 'W c/u', 'FP', 'η', 'P kW', 'I A', 'Q kvar'],
+      [...tb.circ.map((c) => [c.nombre || 'Circuito', c.tri ? '3' : '1', fmt(c.cant, 0), fmt(c.centros, 0), fmt(c.Wu, 0), fmt(c.fp), fmt(c.eta), fmt(c.P / 1000, 2), fmt(c.I, 2), fmt(c.Q / 1000, 2)]),
+        { celdas: ['Total instalado', '', '', '', '', '', '', fmt(tb.Pinst / 1000, 2), '', fmt(tb.Qinst / 1000, 2)], tot: true }],
+      [0.3, 0.04, 0.06, 0.08, 0.09, 0.07, 0.07, 0.09, 0.1, 0.1]);
+  }
+
+  // ---------- 3. Factor de potencia ----------
+  const f = r.tab.fp;
+  h1('3. Factor de potencia');
+  kv([
+    ['Potencia activa de demanda P', `${fmt(r.tab.P / 1000, 2)} kW`],
+    ['Potencia reactiva Q', `${fmt(r.tab.Q / 1000, 2)} kvar`],
+    ['Potencia aparente S = √(P² + Q²)', `${fmt(f.S / 1000, 2)} kVA`],
+    ['Factor de potencia FP = P / S', `${fmt(f.fp, 3)} (${f.cumple ? 'cumple' : 'no cumple'} el mínimo de 0,93)`],
+    [`Banco para FP ${fmt(d.fpObj)}: Qc = P · (tan φ1 − tan φ2)`, `${fmt(f.Qc / 1000, 2)} kvar`],
+    ['Banco mínimo para FP 0,93', `${fmt(f.Qc93 / 1000, 2)} kvar`],
+    ['Condensador por fase en triángulo: C = Qc / (3 · V² · ω)', `${fmt(f.Ctri, 1)} µF`],
+    ['Condensador por fase en estrella: C = Qc / (V² · ω)', `${fmt(f.Cest, 1)} µF`],
+  ]);
+
+  // ---------- 4. Alimentadores y caída de tensión ----------
+  h1('4. Alimentadores y caída de tensión');
+  p('Ic = 1,25 · In; se elige el disyuntor inmediatamente superior; It = I disyuntor / (ft · fa · fs); la sección se obtiene de la tabla 4.4 del RIC N°04 según el método de instalación. Caída de tensión trifásica ΔV = √3 · I · ρ · L / S y monofásica ΔV = 2 · I · ρ · L / S; máximo 3 % hasta cada tablero y 5 % hasta el punto más lejano (RIC N°03).', { gris: true });
+  const nombre = (id) => r.tab.tableros.find((x) => x.id === id)?.nombre || 'Empalme';
+  tabla(['Tablero', 'Desde', 'P dem. kW', 'FP', 'In A', 'Ic A', 'Disy. A', 'ft·fa·fs', 'It A', 'Mét.', 'Sección', 'L m', 'ΔV %', 'Acum. %'],
+    r.tab.tableros.map((tb) => {
+      const a = tb.alim; const tt = tb.tablero;
+      return [tb.nombre, tb.desde ? nombre(tb.desde) : 'Empalme', fmt(tb.Pd / 1000, 2), fmt(a.fp, 2), fmt(a.In, 1), fmt(a.Ic, 1), a.Id ?? '-', fmt(a.ft * a.fa * a.fs, 2), fmt(a.It, 1), tt.metodo || 'B1', a.S == null ? '-' : `${fmt(a.S)} mm²`, fmt(Number(String(tt.L || 0).replace(',', '.')), 0), fmt(a.pct, 2), fmt(tb.pctAcum, 2)];
+    }), [0.12, 0.1, 0.07, 0.05, 0.07, 0.07, 0.06, 0.07, 0.07, 0.05, 0.09, 0.05, 0.06, 0.07], { size: 7 });
+  const metodos = [...new Set(r.tab.tableros.map((tb) => tb.tablero.metodo || 'B1'))];
+  p(`Métodos: ${metodos.map((k) => METODOS[k] || k).join('; ')}.`, { gris: true, size: 8 });
+  const conCaida = r.tab.tableros.flatMap((tb) => tb.circ.filter((c) => c.caida).map((c) => [`${tb.nombre}: ${c.nombre || 'Circuito'}`, `${fmt(c.L)} m`, `${fmt(c.Sc)} mm²`, fmt(c.I, 2), fmt(c.caida.pct, 2), fmt(c.pctTotal, 2), c.pctTotal <= 5 ? 'Cumple' : 'No cumple']));
+  if (conCaida.length) {
+    h2('Caída de tensión en circuitos');
+    tabla(['Circuito', 'L', 'S', 'I A', 'ΔV %', 'Total %', '<= 5 %'], conCaida, [0.36, 0.09, 0.11, 0.1, 0.1, 0.11, 0.13]);
+  }
+
+  // ---------- 5. Cortocircuito ----------
+  if (r.cc) {
+    const c = r.cc;
+    h1('5. Cortocircuito');
+    tabla(['Elemento', 'R mohm', 'X mohm'], [
+      [`Red: Sk = √3 · U · Ik = ${fmt(c.Skred / 1e6, 1)} MVA; X = U2² / Sk`, fmt(c.Rred, 2), fmt(c.Xred, 3)],
+      [`Transformador: Z = ucc · U2² / S = ${fmt(c.Zt, 2)}; R = Pcu / (3 · I2²); X = √(Z² − R²)`, fmt(c.Rt, 2), fmt(c.Xt, 2)],
+      ...c.cables.map((k) => [`${k.nombre}: ${fmt(k.L)} m, ${fmt(k.S)} mm², R = ρ · L / S, X = ${fmt(k.x, 3)} · L`, fmt(k.R, 2), fmt(k.X, 2)]),
+      { celdas: [`Total: Z = ${fmt(c.Z, 2)} mohm`, fmt(c.R, 2), fmt(c.X, 2)], tot: true },
+    ], [0.7, 0.15, 0.15]);
+    p(`Ik3 = c · U2 / (√3 · Z), con c = ${fmt(c.c)}.`, { gris: true });
+    kv(c.puntos.map((q) => [q.nombre, `${fmt(q.Ik, 2)} kA`]));
+  }
+
+  // ---------- 6. Bandeja ----------
+  if (r.bd) {
+    const b = r.bd;
+    h1('6. Bandeja portaconductores');
+    tabla(['Cable', 'Diámetro mm', 'Cantidad', 'Área c/u mm²', 'Área mm²'],
+      [...b.filas.map((x) => [x.nombre || 'Cable', fmt(x.D), fmt(x.cant, 0), fmt(x.area, 1), fmt(x.total, 1)]), { celdas: ['Total', '', '', '', fmt(b.ocupada, 1)], tot: true }],
+      [0.4, 0.15, 0.13, 0.16, 0.16]);
+    kv([
+      ['Área útil de la bandeja', `${fmt(b.util, 0)} mm²`],
+      ['40 % del área útil (RIC N°04, 7.7.9)', `${fmt(b.limite, 0)} mm²`],
+      ['Ocupación', `${fmt(b.pct, 1)} % (${b.cumple ? 'cumple' : 'no cumple'})`],
+    ]);
+  }
+
+  // ---------- 7. Puesta a tierra ----------
+  const ti = r.ti;
+  if (ti.med.length || ti.by || ti.sw) {
+    h1('7. Malla de puesta a tierra');
+    if (ti.med.length) {
+      h2('Mediciones Schlumberger: ρa = π · n · (n + 1) · a · R');
+      tabla(['n', 'L m', 'a m', 'R ohm', 'ρa ohm·m'], ti.med.map((x) => [fmt(x.n), fmt(x.L), fmt(x.a), fmt(x.R, 3), fmt(x.rho, 0)]), [0.2, 0.2, 0.2, 0.2, 0.2]);
+    }
+    if (ti.by) {
+      const b = ti.by;
+      h2('Resistividad equivalente (Burgsdorf-Yakobs)');
+      kv([['r = √(S / π)', `${fmt(b.r, 3)} m`], ['r0 = √(r² − he²)', `${fmt(b.r0, 3)} m`], ['q = √(2 · r · (r + he))', `${fmt(b.q, 3)} m`]]);
+      tabla(['Capa', 'h m', 'V', 'F', 'ρ ohm·m'], b.filas.map((x, i) => [String(i + 1), Number.isFinite(x.h) ? fmt(x.h) : 'inf', fmt(x.V, 4), fmt(x.F, 4), Number.isFinite(x.rho) ? fmt(x.rho, 1) : 'inf']), [0.2, 0.2, 0.2, 0.2, 0.2]);
+      p('V = √(½ · [(q² + h² + r0²) − √((q² + h² + r0²)² − 4 · q² · r0²)]); F = √(1 − (V / r0)²); ρeq = Fn / Σ((Fi − Fi-1) / ρi)', { gris: true, size: 8 });
+      kv([['Resistividad equivalente ρeq', `${fmt(b.rhoEq, 2)} ohm·m`]]);
+    }
+    if (ti.ond) {
+      h2('Sección del conductor (Onderdonk)');
+      kv([
+        ['Corriente de falla', `${fmt(ti.If / 1000, 2)} kA`],
+        [`K (temperatura máxima de la unión ${ti.ond.Tm} °C)`, fmt(ti.ond.K, 2)],
+        ['Smin = K · I · √t / 1973', `${fmt(ti.ond.Smin, 2)} mm²`],
+        ['Mínimo RIC N°06, 8.7', '25 mm²'],
+        ['Conductor adoptado', `${fmt(ti.Sc, 1)} mm²`],
+      ]);
+    }
+    if (ti.sw) {
+      const s = ti.sw; const tt = m.tierra || {};
+      h2('Resistencia de la malla (Schwarz)');
+      kv([
+        ['Malla', `${tt.A} x ${tt.B} m, retícula ${tt.ret} m, profundidad ${tt.he} m`],
+        ['Largo total del conductor L', `${fmt(ti.L, 1)} m`],
+        ['d = √(4 · Sc / π) / 1000', `${fmt(s.d, 5)} m`],
+        ['K1 = 1,43 − 2,3 · he / √S − 0,044 · A / B', fmt(s.K1, 3)],
+        ['K2 = 5,5 − 8 · he / √S + (0,15 − he / √S) · A / B', fmt(s.K2, 3)],
+        ['R = ρeq / (π · L) · (ln(2L / √(he · d)) + K1 · L / √S − K2)', `${fmt(s.R, 2)} ohm`],
+      ]);
+      kv(ti.criterios.map((c) => [c.texto, `${fmt(c.max, 1)} ohm: ${c.cumple ? 'cumple' : 'no cumple'}`]));
+    }
+  }
+
+  // ---------- Pie de página ----------
+  const paginas = doc.getNumberOfPages();
+  for (let i = 1; i <= paginas; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(120);
+    texto(`${info.proyecto || 'Memoria de cálculo'} · Calculadoras RIC`, M, H - 8);
+    texto(`Página ${i} de ${paginas}`, W - M, H - 8, { align: 'right' });
+  }
+  return doc;
+}
+

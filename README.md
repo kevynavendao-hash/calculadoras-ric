@@ -27,6 +27,20 @@ Tocando un circuito (en los botones bajo el plano o en su fila de la tabla) se r
 
 Con esas posiciones la app estima, por circuito, los metros de canalización y de cable y el punto más lejano. Los recorridos son en ángulo recto por el cielo desde el tablero (árbol de menor largo), con bajadas a enchufes (0,3 m), interruptores (1,1 m, RIC N°10 5.1.2.4) y equipos, fase, neutro y tierra por circuito y 10% extra. En iluminación, a cada interruptor baja fase y retorno (3 hilos en combinación) hasta el centro más cercano de su letra, y el retorno sigue a los demás centros de esa letra. Es una aproximación: no incluye el alimentador ni desvíos por vigas o puertas. Si la opción está marcada, *Cotizaciones › Importar desde Nueva instalación* usa estos metros para el cable y la tubería (separada en embutida y sobrepuesta, con abrazaderas cada 1,2 m para la sobrepuesta según la tabla 4.24 del RIC N°04), cobra la mano de obra por punto embutido o a la vista según el tramo, y el punto más lejano se puede usar como largo de circuito para la caída de tensión. Lógica en `plano.js`, interfaz en `plano-ui.js`.
 
+## Memoria de cálculo
+
+Para proyectos industriales y comerciales. Se arma por tableros (cada uno indica desde qué tablero se alimenta) y calcula:
+
+- **Cuadro de cargas:** P, FP, rendimiento η, corriente y potencia reactiva por circuito. En motores la potencia es la absorbida (P eje / η), tanto para la corriente como para la reactiva.
+- **Factor de potencia:** S = √(P² + Q²), FP = P / S, banco Qc = P · (tan φ1 − tan φ2) para el FP elegido y para 0,93, y capacidad por fase en triángulo (Qc / 3V²ω) y en estrella (Qc / V²ω).
+- **Alimentadores:** demanda con factor de demanda por tablero, Ic = 1,25 · In, disyuntor inmediatamente superior, It = I disyuntor / (ft · fa · fs) y sección por la tabla 4.4 del RIC N°04 (series mm² o AWG). Sube la sección si la caída acumulada pasa del 3 % (RIC N°03).
+- **Caída de tensión:** trifásica √3 · I · ρ · L / S y monofásica 2 · I · ρ · L / S, acumulada por tablero y, si se indica largo y sección del circuito, hasta el punto final (5 %).
+- **Cortocircuito:** red (X = U2² / Sk), transformador (Z, R por pérdidas en el cobre, X = √(Z² − R²)) y cables, con Ik3 = c · U2 / (√3 · Z) en cada punto.
+- **Bandeja:** ocupación hasta el 40 % del área útil (RIC N°04, 7.7.9).
+- **Malla a tierra:** resistividad aparente Schlumberger, resistividad equivalente por Burgsdorf-Yakobs (sin redondear), sección por Onderdonk con mínimo de 25 mm² (RIC N°06, 8.7) y resistencia por Schwarz, comparada con 20 Ω, 5 Ω (subestación propia) y RTP = VS / I0.
+
+Trae un ejemplo con los datos de un taller metalmecánico y genera la memoria en PDF. Lógica en `memoria.js`, interfaz en `memoria-ui.js`, PDF en `pdf-memoria.js`.
+
 ## Cotizaciones
 
 Cotizaciones para trabajos domiciliarios, mantenciones y proyectos: datos del instalador (con logo y licencia SEC) y del cliente con validación de RUT, ítems de materiales, mano de obra y otros, descuento, factura con IVA 19% o boleta de honorarios con retención, condiciones, historial con estados, lista de precios propia, plantillas, importación de materiales desde "Nueva instalación" y PDF profesional (jsPDF, licencia MIT, en `vendor/`) para descargar o compartir por WhatsApp. Los datos se guardan solo en el teléfono (localStorage).
@@ -73,6 +87,7 @@ npm test
 - `calc.js`: funciones de cálculo puras.
 - `instalacion.js`, `asistente.js`: asistente de nueva instalación.
 - `plano.js`, `plano-ui.js`: plano editable y estimación de canalización y cable.
+- `memoria.js`, `memoria-ui.js`, `pdf-memoria.js`: memoria de cálculo industrial y comercial, y su PDF.
 - `unilineal.js`: diagrama unilineal de referencia.
 - `cotizacion.js`, `cotizaciones.js`, `pdf-cotizacion.js`: cotizaciones y PDF.
 - `app.js`: interfaz.
