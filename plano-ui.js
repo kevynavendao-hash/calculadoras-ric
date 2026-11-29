@@ -1,6 +1,6 @@
 // Editor táctil del plano en "Nueva instalación": mover y redimensionar recintos, mover puntos y tablero,
 // y ver la estimación de canalización y cable por circuito.
-import { prepararPlano, estimarRecorridos, autoUbicar, repartir, dimensiones, absoluto, ALTO_DEFECTO } from './plano.js';
+import { prepararPlano, estimarRecorridos, autoUbicar, repartir, dimensiones, absoluto, ALTO_DEFECTO, TIPOS_TRAMO } from './plano.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const num = (v) => { if (v == null || v === '') return null; const n = Number(String(v).trim().replace(',', '.')); return Number.isFinite(n) ? n : null; };
@@ -38,10 +38,18 @@ export function montarPlano(slot, ctx) {
   const colorDe = new Map();
   est.lista.forEach((c) => c.nodos.forEach((n) => colorDe.set(n, c.color)));
 
+  // Detalle de metros sobrepuestos cuando el circuito no es todo del mismo tipo
+  // (los metros embutidos se muestran como el total redondeado menos los sobrepuestos, para que sumen)
+  const mixto = (pt, total) => {
+    if (!pt) return '';
+    const v = Math.min(total, Math.ceil(pt.vista)); const e = Math.max(0, total - v);
+    if (!v) return '';
+    return e ? `<small class="tipo-t">${e} emb. · ${v} sob.</small>` : '<small class="tipo-t">sobrepuesto</small>';
+  };
   slot.innerHTML = `<div class="result plano-card">
     <h3>Plano y recorridos (aproximado)</h3>
     <p class="note">Ordena los recintos como quedan en la obra y ajusta sus medidas. Los centros, enchufes e interruptores se reparten solos y los puedes mover. Con eso calculo cuánta canalización y cable lleva cada circuito.</p>
-    <div class="seg plano-modo">${[['ver', 'Ver'], ['recintos', 'Recintos'], ['puntos', 'Puntos'], ['letras', 'Letras a, b…']].map(([k, l]) => `<button type="button" data-modo="${k}" class="${s.plano.modo === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg plano-modo">${[['ver', 'Ver'], ['recintos', 'Recintos'], ['puntos', 'Puntos'], ['letras', 'Letras a, b…'], ['tramos', 'Embutido / sobrepuesto']].map(([k, l]) => `<button type="button" data-modo="${k}" class="${s.plano.modo === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="plano-box">
       <div class="plano-wrap"><svg class="plano ${s.plano.modo !== 'ver' ? 'edit' : ''}" id="plano-svg" xmlns="http://www.w3.org/2000/svg"><g id="plano-g"></g></svg></div>
       <div class="plano-zoom"><button type="button" data-z="-1" aria-label="Alejar">−</button><button type="button" data-z="1" aria-label="Acercar">+</button></div>
@@ -52,6 +60,8 @@ export function montarPlano(slot, ctx) {
       <span><svg viewBox="-1 -1 2 2"><circle r=".45" fill="#fff" stroke="currentColor" stroke-width=".25"/><path d="M.3-.3.9-.9" stroke="currentColor" stroke-width=".25"/></svg> Interruptor</span>
       <span><svg viewBox="-1 -1 2 2"><rect x="-.8" y="-.8" width="1.6" height="1.6" fill="#fff" stroke="currentColor" stroke-width=".25"/><text y=".45" text-anchor="middle" font-size="1.2" fill="currentColor">Q</text></svg> Equipo</span>
       <span><svg viewBox="-1 -1 2 2"><rect x="-.9" y="-.5" width="1.8" height="1" fill="currentColor"/></svg> Tablero</span>
+      <span><svg viewBox="0 -1 4 2"><line x1="0" y1="0" x2="4" y2="0" stroke="currentColor" stroke-width=".35"/></svg> Embutido</span>
+      <span><svg viewBox="0 -1 4 2"><line x1="0" y1="0" x2="4" y2="0" stroke="currentColor" stroke-width=".35" stroke-dasharray=".8 .5"/></svg> Sobrepuesto</span>
       <span><b class="plano-l">a</b> Letra: el interruptor «a» enciende los centros «a»</span>
     </div>
     <div class="chips plano-circ">${est.lista.filter((c) => c.puntos).map((c) => `<span style="border-color:${c.color};color:${c.color}">● ${c.id} ${esc(c.nombre)}</span>`).join('')}</div>
@@ -63,12 +73,12 @@ export function montarPlano(slot, ctx) {
     <div class="actions"><button type="button" class="ghost" id="plano-auto">Reordenar recintos</button><button type="button" class="ghost" id="plano-rep">Repartir puntos</button></div>
     <h4>Estimación por circuito</h4>
     <table class="grid plano-tab"><tr><th>Circuito</th><th>Puntos</th><th>Canaliz.</th><th>Cable</th><th>Más lejos</th></tr>
-      ${est.lista.map((c) => `<tr><td><b style="color:${c.color}">${c.id}</b> ${esc(c.nombre)}</td><td>${c.puntos}</td><td>${c.canal} m</td><td>${c.cable} m</td><td>${c.masLejano} m</td></tr>`).join('')}
-      <tr class="tot"><td><b>Total</b></td><td></td><td><b>${est.total.canal} m</b></td><td><b>${est.total.cable} m</b></td><td></td></tr>
+      ${est.lista.map((c) => `<tr><td><b style="color:${c.color}">${c.id}</b> ${esc(c.nombre)}</td><td>${c.puntos}</td><td>${c.canal} m${mixto(c.porTipo, c.canal)}</td><td>${c.cable} m</td><td>${c.masLejano} m</td></tr>`).join('')}
+      <tr class="tot"><td><b>Total</b></td><td></td><td><b>${est.total.canal} m</b>${mixto(est.total.porTipo, est.total.canal)}</td><td><b>${est.total.cable} m</b></td><td></td></tr>
     </table>
     <label class="chk"><input type="checkbox" id="plano-usar" ${s.plano.usar ? 'checked' : ''}> Usar estos metros en los materiales de la cotización</label>
     ${est.masLejano && Math.abs(est.masLejano - (num(s.largoCircuito) || 15)) >= 2 ? `<button type="button" class="add" id="plano-largo">Usar ${est.masLejano} m (el punto más lejano) como largo de circuito para la caída de tensión</button>` : ''}
-    <p class="note">Aproximado: recorridos en ángulo recto por el cielo desde el tablero, bajadas a enchufes (${coma(0.3)} m), interruptores (${coma(1.1)} m, RIC N°10 5.1.2.4) y equipos, fase, neutro y tierra en cada circuito y 10% extra para conexiones. En iluminación, a cada interruptor baja fase y retorno (3 hilos si dos interruptores tienen la misma letra, combinación) y el retorno sigue a los centros de su letra. Para un interruptor doble, pon dos interruptores juntos. No incluye el alimentador ni desvíos por vigas o puertas: agrega un margen según la obra.</p>
+    <p class="note">Aproximado: recorridos en ángulo recto por el cielo desde el tablero, bajadas a enchufes (${coma(0.3)} m), interruptores (${coma(1.1)} m, RIC N°10 5.1.2.4) y equipos, fase, neutro y tierra en cada circuito y 10% extra para conexiones. En iluminación, a cada interruptor baja fase y retorno (3 hilos si dos interruptores tienen la misma letra, combinación) y el retorno sigue a los centros de su letra. Para un interruptor doble, pon dos interruptores juntos. Línea continua: tramo embutido; de trazos: sobrepuesto (cada tramo toma el tipo del punto al que llega, con su bajada). No incluye el alimentador ni desvíos por vigas o puertas: agrega un margen según la obra.</p>
   </div>`;
 
   const svg = slot.querySelector('#plano-svg');
@@ -134,9 +144,16 @@ export function montarPlano(slot, ctx) {
     }
     // Recorridos y símbolos no reciben toques: en "Mover recintos" el toque llega al recinto de abajo
     L.push('<g pointer-events="none">');
-    if (s.plano.rutas) {
+    if (s.plano.rutas || modo === 'tramos') {
+      const marcado = modo === 'tramos' ? s.plano.circTr : null;
       for (const c of est.lista) {
-        for (const [a, b] of c.tramos) L.push(`<polyline points="${a.x},${a.y} ${b.x},${a.y} ${b.x},${b.y}" fill="none" stroke="${c.color}" stroke-width=".05" stroke-dasharray=".15 .1" opacity=".75"/>`);
+        for (const tr of c.tramos) {
+          const { a, b } = tr; const pts = `${a.x},${a.y} ${b.x},${a.y} ${b.x},${b.y}`;
+          const vista = tr.tipo === 'vista';
+          if (marcado === c.id) L.push(`<polyline points="${pts}" fill="none" stroke="#f2a900" stroke-width=".2" opacity=".45"/>`);
+          L.push(`<polyline points="${pts}" fill="none" stroke="${c.color}" stroke-width="${vista ? 0.06 : 0.05}" ${vista ? 'stroke-dasharray=".2 .12"' : ''} opacity=".8"/>`);
+          if (modo === 'tramos') H.push(`<polyline data-tr="${tr.clave}" data-c="${c.id}" points="${pts}" fill="none" stroke="transparent" stroke-width=".4" pointer-events="stroke"/>`);
+        }
       }
     }
     // Puntos, con la letra de comando junto a interruptores y centros
@@ -174,10 +191,12 @@ export function montarPlano(slot, ctx) {
     recintos: 'Toca un recinto para cambiar sus medidas. Arrástralo para moverlo y usa el cuadrado amarillo para cambiar su tamaño.',
     puntos: 'Arrastra los centros, enchufes, interruptores, equipos o el tablero (T) a su lugar.',
     letras: 'Toca un interruptor y después los centros que enciende: quedan con su misma letra. Para agregar otro interruptor, toca la pared del recinto donde va.',
+    tramos: 'Toca un tramo para cambiarlo entre embutido (línea continua) y sobrepuesto (de trazos). Cada tramo incluye la bajada al punto donde llega.',
   };
   function panelSeleccion() {
     const box = slot.querySelector('#plano-sel');
     if (s.plano.modo === 'letras') { panelLetras(box); return; }
+    if (s.plano.modo === 'tramos') { panelTramos(box); return; }
     const i = sel();
     if (i == null) { box.innerHTML = AYUDA[s.plano.modo] ? `<p class="min">${AYUDA[s.plano.modo]}</p>` : ''; return; }
     const rec = s.recintos[i]; const d = dimensiones(rec);
@@ -225,10 +244,44 @@ export function montarPlano(slot, ctx) {
     };
     box.querySelector('#pl-quitar').onclick = () => {
       if (enSala < 2) return;
-      sw.sa.pts.i.splice(sw.j, 1); sw.sa.let.i.splice(sw.j, 1);
+      sw.sa.pts.i.splice(sw.j, 1); sw.sa.let.i.splice(sw.j, 1); sw.sa.can?.i?.splice(sw.j, 1);
       s.plano.sw = null; s.plano.usar = true; ctx.guardar(); ctx.recalcular();
     };
   }
+  // Tipo del tramo que llega a un punto ("sala|tipo|n" o "q|n"); null vuelve al de la instalación
+  function fijarCan(clave, v) {
+    const [a, t, j] = clave.split('|');
+    if (a === 'q') { const e = modelo.equipos[t]; if (e) s.equipos[e.k].can = v; return; }
+    const sa = modelo.salas[a]; if (!sa) return;
+    const rec = s.recintos[sa.k]; rec.can ??= {}; (rec.can[t] ??= [])[Number(j)] = v;
+  }
+  function panelTramos(box) {
+    const c = est.lista.find((x) => x.id === s.plano.circTr);
+    const pt = est.total.porTipo;
+    box.innerHTML = `<p class="min">${AYUDA.tramos}</p>
+      ${c ? `<div class="rec plano-ed"><div class="rec-h"><b style="color:${c.color}">${c.id} ${esc(c.nombre)}</b><button type="button" class="del" id="plano-x" aria-label="Cerrar">✕</button></div>
+        <p class="min">${Math.max(0, c.canal - Math.ceil(c.porTipo.vista))} m embutido · ${Math.ceil(c.porTipo.vista)} m sobrepuesto</p>
+        <div class="actions"><button type="button" class="ghost" data-todo="embutido">Todo ${c.id} embutido</button><button type="button" class="ghost" data-todo="vista">Todo ${c.id} sobrepuesto</button></div></div>` : ''}
+      <p class="min">Toda la instalación: ${Math.max(0, est.total.canal - Math.ceil(pt.vista))} m embutido · ${Math.ceil(pt.vista)} m sobrepuesto.</p>
+      <div class="actions"><button type="button" class="ghost" id="pl-reset">Volver todo a ${TIPOS_TRAMO[est.defecto].toLowerCase()}</button></div>`;
+    box.querySelector('#plano-x')?.addEventListener('click', () => { s.plano.circTr = null; ctx.guardar(); dibujar(); panelSeleccion(); });
+    box.querySelectorAll('[data-todo]').forEach((b) => { b.onclick = () => {
+      for (const tr of c.tramos) fijarCan(tr.clave, b.dataset.todo === est.defecto ? null : b.dataset.todo);
+      s.plano.usar = true; ctx.guardar(); ctx.recalcular();
+    }; });
+    box.querySelector('#pl-reset').onclick = () => {
+      for (const x of est.lista) for (const tr of x.tramos) fijarCan(tr.clave, null);
+      s.plano.usar = true; ctx.guardar(); ctx.recalcular();
+    };
+  }
+  function tocarTramo(a) {
+    const c = est.lista.find((x) => x.id === a.circ); const tr = c?.tramos.find((x) => x.clave === a.clave);
+    if (!tr) return;
+    const nuevo = tr.tipo === 'embutido' ? 'vista' : 'embutido';
+    fijarCan(tr.clave, nuevo === est.defecto ? null : nuevo);
+    s.plano.circTr = c.id; s.plano.usar = true; ctx.guardar(); ctx.recalcular();
+  }
+
   // Toque en el modo "Letras": elegir interruptor, asignar centro o preparar un interruptor nuevo
   function tocarLetras(a) {
     if (a.tipo === 'toqueSala') {
@@ -280,12 +333,17 @@ export function montarPlano(slot, ctx) {
   svg.addEventListener('pointerdown', (ev) => {
     const modo = s.plano.modo; if (modo === 'ver') return;
     const t = ev.target.closest('[data-handle],[data-room],[data-pt]');
+    const tr = modo === 'tramos' ? ev.target.closest('[data-tr]') : null;
+    if (tr) {
+      arr = { tipo: 'toqueTr', clave: tr.dataset.tr, circ: tr.dataset.c, x0: ev.clientX, y0: ev.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop, mov: false };
+      ev.preventDefault(); svg.setPointerCapture(ev.pointerId); return;
+    }
     if (modo === 'letras' && t) {
       arr = t.dataset.pt ? { tipo: 'toque', id: t.dataset.pt } : { tipo: 'toqueSala', sa: modelo.salas[t.closest('[data-room]').dataset.room], p: aPlano(ev) };
       Object.assign(arr, { x0: ev.clientX, y0: ev.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop, mov: false });
       ev.preventDefault(); svg.setPointerCapture(ev.pointerId); return;
     }
-    if (!t || (modo === 'puntos' && !t.dataset.pt)) { // zona vacía: desplaza el plano ampliado
+    if (!t || modo === 'tramos' || (modo === 'puntos' && !t.dataset.pt)) { // zona vacía: desplaza el plano ampliado
       if (nivel() === 1) return;
       arr = { tipo: 'pan', x0: ev.clientX, y0: ev.clientY, sl: wrap.scrollLeft, st: wrap.scrollTop, mov: false };
       ev.preventDefault(); svg.setPointerCapture(ev.pointerId); return;
@@ -308,7 +366,7 @@ export function montarPlano(slot, ctx) {
     // Un toque con un leve temblor del dedo no cuenta como arrastre
     if (!arr.mov && Math.hypot(ev.clientX - arr.x0, ev.clientY - arr.y0) < 6) return;
     arr.mov = true;
-    if (arr.tipo === 'toque' || arr.tipo === 'toqueSala') { // en "Letras" arrastrar desplaza el plano ampliado
+    if (arr.tipo === 'toque' || arr.tipo === 'toqueSala' || arr.tipo === 'toqueTr') { // en "Letras" y "Tramos" arrastrar desplaza el plano
       wrap.scrollLeft = arr.sl - (ev.clientX - arr.x0); wrap.scrollTop = arr.st - (ev.clientY - arr.y0); return;
     }
     const p = aPlano(ev);
@@ -336,6 +394,7 @@ export function montarPlano(slot, ctx) {
     const a = arr; arr = null;
     if (a.tipo === 'pan') return;
     if (a.tipo === 'toque' || a.tipo === 'toqueSala') { if (!a.mov) tocarLetras(a); return; }
+    if (a.tipo === 'toqueTr') { if (!a.mov) tocarTramo(a); return; }
     if (!a.mov) { if (a.tipo === 'sala') { s.plano.sel = sel() === a.sa.k ? null : a.sa.k; ctx.guardar(); dibujar(); panelSeleccion(); } return; }
     s.plano.usar = true;
     if (a.tipo === 'tam') { fijarMedidas(a.sa.k, a.sa.w, a.sa.h); return; }

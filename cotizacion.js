@@ -267,7 +267,11 @@ export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO, est = nul
     const conPlano = e && e.puntos > 0;
     const kc = `Conductor ${c.conductor} ${fmtS(c.S)} mm²`;
     cond[kc] = (cond[kc] || 0) + (conPlano ? e.cable : 3 * L * 1.2);
-    if (c.ducto?.d) { const kd = `Tubería Ø ${c.ducto.d} mm (${CANALIZACIONES[canal].toLowerCase()})`; duct[kd] = (duct[kd] || 0) + (conPlano ? e.canal : L * 1.1); }
+    if (!c.ducto?.d) continue;
+    const kd = (tipo) => `Tubería Ø ${c.ducto.d} mm (${CANALIZACIONES[tipo].toLowerCase()})`;
+    if (conPlano && e.porTipo) { // separada en tramos embutidos y sobrepuestos según el plano
+      for (const [tipo, m] of Object.entries(e.porTipo)) if (m > 0) duct[kd(tipo)] = (duct[kd(tipo)] || 0) + m;
+    } else duct[kd(canal)] = (duct[kd(canal)] || 0) + (conPlano ? e.canal : L * 1.1);
   }
   // Alimentador
   const al = r.alimentador;
@@ -281,6 +285,11 @@ export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO, est = nul
   }
   for (const [k, m] of Object.entries(cond)) add('mat', k, 'm', red5(m));
   for (const [k, m] of Object.entries(duct)) add('mat', k, 'm', red5(m));
+  // Tramos sobrepuestos: abrazaderas cada 1,2 m (PVC de 16 a 25 mm) y una junto a cada caja (RIC N°04, tabla 4.24)
+  if (est?.total?.porTipo?.vista > 0) {
+    const pv = est.lista.reduce((a, x) => a + (x.puntosTipo?.vista || 0), 0);
+    add('mat', 'Abrazaderas para tubería sobrepuesta (cada 1,2 m y a 0,4 m de cada caja, RIC N°04 tabla 4.24)', 'un', red5(est.total.porTipo.vista / 1.2 + pv));
+  }
 
   // Puntos
   const centros = r.recintos.reduce((a, x) => a + (x.nC || 0), 0);
@@ -295,7 +304,9 @@ export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO, est = nul
 
   // Mano de obra según tus tarifas (cantidades orientativas). Se cobra por punto: centros, enchufes e interruptores.
   const T = (id, cant) => { if (cant > 0) items.push(itT(id, cant, tarifas)); };
-  T(canal === 'embutido' ? 'punto_embutido' : 'punto_vista', centros + enchufes + recCentros);
+  const pt = est?.lista?.reduce((a, x) => ({ embutido: a.embutido + (x.puntosTipo?.embutido || 0), vista: a.vista + (x.puntosTipo?.vista || 0) }), { embutido: 0, vista: 0 });
+  if (pt && pt.embutido + pt.vista > 0) { T('punto_embutido', pt.embutido); T('punto_vista', pt.vista); } // según los tramos del plano
+  else T(canal === 'embutido' ? 'punto_embutido' : 'punto_vista', centros + enchufes + recCentros);
   T('tablero_armado', 1);
   if (p.largoAlimentador) {
     T('alimentador', Math.ceil(p.largoAlimentador));

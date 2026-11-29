@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calcularInstalacion } from '../instalacion.js';
-import { dimensiones, repartir, prepararPlano, estimarRecorridos, estimacionDesdeEstado, asignarLetras, letra, CONDUCTORES, HOLGURA } from '../plano.js';
+import { dimensiones, repartir, prepararPlano, estimarRecorridos, estimacionDesdeEstado, asignarLetras, letra, tramoDefecto, CONDUCTORES, HOLGURA } from '../plano.js';
 import { materialesDesdeInstalacion } from '../cotizacion.js';
 import { paramsDesdeEstado } from '../asistente.js';
 
@@ -190,4 +190,46 @@ test('retornos: un centro comandado desde otro recinto alarga el cable', () => {
   const C = r.circuitos.find((c) => c.tipo === 'Iluminación').id;
   assert.ok(despues.porCircuito[C].cable > antes.porCircuito[C].cable);
   assert.equal(despues.interruptores, antes.interruptores);
+});
+
+test('tramos: embutido o sobrepuesto según el punto al que llegan, por defecto el de la instalación', () => {
+  assert.equal(tramoDefecto(['embutido', 'intemperie']), 'embutido');
+  assert.equal(tramoDefecto(['vista']), 'vista');
+  assert.equal(tramoDefecto(['intemperie']), 'vista');
+  assert.equal(tramoDefecto([]), 'embutido');
+  const m = living(); m.canal = 'embutido';
+  let c = estimarRecorridos(m, rLiving).porCircuito.C1;
+  assert.deepEqual(c.puntosTipo, { embutido: 3, vista: 0 });
+  assert.ok(Math.abs(c.porTipo.embutido - 7.7) < 1e-9 && c.porTipo.vista === 0);
+  assert.ok(c.tramos.every((tr) => tr.tipo === 'embutido' && tr.clave));
+  // El segundo centro (2 m desde el primero) y el interruptor (2,5 + 1,3 m) pasan a sobrepuesto
+  m.salas[0].can = { c: [null, 'vista'], e: [], i: ['vista'] };
+  c = estimarRecorridos(m, rLiving).porCircuito.C1;
+  assert.deepEqual(c.puntosTipo, { embutido: 1, vista: 2 });
+  assert.ok(Math.abs(c.porTipo.vista - 5.8) < 1e-9);
+  assert.ok(Math.abs(c.porTipo.embutido - 1.9) < 1e-9);
+  assert.equal(c.canal, Math.ceil(7.7));
+  assert.equal(c.tramos.find((tr) => tr.clave === '0|i|0').tipo, 'vista');
+});
+
+test('cotización: tubería separada en embutida y sobrepuesta, con abrazaderas y mano de obra por tipo', () => {
+  const s = casa(); const r = calcular(s); const p = paramsDesdeEstado(s);
+  prepararPlano(s, r); s.plano.usar = true;
+  s.recintos[0].can.c = s.recintos[0].can.c.map(() => 'vista');
+  s.recintos[0].can.e = s.recintos[0].can.e.map(() => 'vista');
+  const est = estimacionDesdeEstado(s, r);
+  assert.ok(est.total.porTipo.vista > 0 && est.total.porTipo.embutido > 0);
+  const { items } = materialesDesdeInstalacion(r, p, undefined, est);
+  const tub = (re) => items.filter((x) => /^Tubería/.test(x.desc) && !/alimentador/.test(x.desc) && re.test(x.desc)).reduce((a, x) => a + x.cant, 0);
+  assert.ok(tub(/sobrepuesta/) >= est.total.porTipo.vista);
+  assert.ok(tub(/embutida/) >= est.total.porTipo.embutido);
+  assert.ok(items.some((x) => /^Abrazaderas/.test(x.desc) && x.cant >= est.total.porTipo.vista / 1.2));
+  const n = (id) => items.find((x) => x.tarifa === id)?.cant || 0;
+  const vista = s.recintos[0].pts.c.length + s.recintos[0].pts.e.length;
+  assert.equal(n('punto_vista'), vista);
+  assert.equal(n('punto_embutido') + n('punto_vista'), est.lista.reduce((a, x) => a + x.puntosTipo.embutido + x.puntosTipo.vista, 0));
+  // Sin tramos sobrepuestos no hay abrazaderas ni puntos a la vista
+  const s2 = casa(); prepararPlano(s2, r); s2.plano.usar = true;
+  const it2 = materialesDesdeInstalacion(r, p, undefined, estimacionDesdeEstado(s2, r)).items;
+  assert.ok(!it2.some((x) => /^Abrazaderas/.test(x.desc) || x.tarifa === 'punto_vista'));
 });

@@ -70,6 +70,14 @@ export function repartir(tipo, n, w = 3, h = 3) {
   }).map(([a, b]) => [Math.round(a * 100) / 100, Math.round(b * 100) / 100]);
 }
 
+// Tipo de canalización de cada tramo: 'embutido' o 'vista' (sobrepuesta). Por defecto, el de la instalación.
+export const TIPOS_TRAMO = { embutido: 'Embutido', vista: 'Sobrepuesto' };
+export const tramoDefecto = (canalizaciones) => {
+  const l = canalizaciones || [];
+  return l.find((x) => x === 'embutido' || x === 'vista') ?? (l.includes('intemperie') ? 'vista' : 'embutido');
+};
+const tipoValido = (v) => (v === 'embutido' || v === 'vista' ? v : null);
+
 // Letras de comando: a, b, … z, aa, ab, …
 export const letra = (n) => (n < 26 ? '' : letra(Math.floor(n / 26) - 1)) + String.fromCharCode(97 + (n % 26));
 const ajustarLetras = (lista, n) => Array.from({ length: n }, (_, j) => (Array.isArray(lista) ? lista[j] ?? null : null));
@@ -124,11 +132,14 @@ export function prepararPlano(s, r) {
     rec.pts.c = ajustar(rec.pts.c, 'c', nC, d.w, d.h);
     rec.pts.e = ajustar(rec.pts.e, 'e', nE, d.w, d.h);
     rec.pts.i = ajustar(rec.pts.i, 'i', nI, d.w, d.h);
+    // Tipo del tramo que llega a cada punto (null = el de la instalación)
+    rec.can ??= {};
+    for (const t of ['c', 'e', 'i']) rec.can[t] = Array.from({ length: rec.pts[t].length }, (_, j) => tipoValido(rec.can[t]?.[j]));
     // i: posición entre los recintos calculados; k: posición en s.recintos
     return { i, k: idx[i], nombre: det.nombre || rec.nombre || rec.tipo, tipo: rec.tipo, x: rec.px, y: rec.py, w: d.w, h: d.h, pts: rec.pts };
   });
   asignarLetras(recs);
-  salas.forEach((sa, i) => { sa.let = recs[i].let; });
+  salas.forEach((sa, i) => { sa.let = recs[i].let; sa.can = recs[i].can; });
   // Tablero: por defecto en la pared izquierda del primer recinto
   if (!Array.isArray(s.plano.tablero) && salas[0]) s.plano.tablero = [salas[0].x, r1(salas[0].y + Math.min(1, salas[0].h / 2))];
   // Equipos con circuito propio
@@ -145,9 +156,9 @@ export function prepararPlano(s, r) {
       const n = equipos.length;
       e.px = dest ? r1(dest.x + dest.w * (0.25 + 0.2 * (n % 3))) : n; e.py = dest ? r1(dest.y + dest.h * 0.92) : 0; // junto a la pared, sin tapar los centros
     }
-    equipos.push({ k, nombre, x: e.px, y: e.py });
+    equipos.push({ k, nombre, x: e.px, y: e.py, can: tipoValido(e.can) });
   }
-  return { salas, tablero: s.plano.tablero || [0, 0], equipos, alto: num(s.plano.alto) || ALTO_DEFECTO };
+  return { salas, tablero: s.plano.tablero || [0, 0], equipos, alto: num(s.plano.alto) || ALTO_DEFECTO, canal: tramoDefecto(s.canalizaciones) };
 }
 
 // Coordenadas absolutas de los puntos de una sala
@@ -184,10 +195,12 @@ export function estimarRecorridos(modelo, r) {
   const meter = (k, p) => { if (!pozo.has(k)) pozo.set(k, []); pozo.get(k).push(p); };
   for (const sala of modelo.salas) {
     for (const t of ['c', 'e', 'i']) {
-      (sala.pts[t] || []).forEach((f, j) => { const [x, y] = absoluto(sala, f); meter(`${sala.i}|${t}`, { x, y, tipo: t, sala: sala.i, j, letra: sala.let?.[t]?.[j] ?? null }); });
+      (sala.pts[t] || []).forEach((f, j) => { const [x, y] = absoluto(sala, f); meter(`${sala.i}|${t}`, { x, y, tipo: t, sala: sala.i, j, letra: sala.let?.[t]?.[j] ?? null, can: sala.can?.[t]?.[j] ?? null, clave: `${sala.i}|${t}|${j}` }); });
     }
   }
-  for (const e of modelo.equipos) meter(`q|${e.nombre}`, { x: e.x, y: e.y, tipo: 'q', k: e.k });
+  modelo.equipos.forEach((e, n) => meter(`q|${e.nombre}`, { x: e.x, y: e.y, tipo: 'q', k: e.k, can: e.can ?? null, clave: `q|${n}` }));
+  const defecto = modelo.canal || 'embutido';
+  const tipoDe = (p) => p.can || defecto;
   const salaPorNombre = new Map(modelo.salas.map((s) => [s.nombre, s.i]));
 
   // Demanda de cada circuito; los circuitos "(división)" se llevan la mitad de los puntos de su circuito de origen
@@ -248,8 +261,20 @@ export function estimarRecorridos(modelo, r) {
     const { padre, desde, largo } = arbol(nodos);
     const bajadas = feed.reduce((a, p) => a + bajada(p.tipo, alto), 0);
     const base = feed.length ? largo + bajadas + bajT : 0;
+    // Metros por tipo: cada tramo (horizontal + bajada) toma el tipo del punto al que llega; la bajada del tablero, el de la instalación
+    const porTipo = { embutido: 0, vista: 0 }; const puntosTipo = { embutido: 0, vista: 0 };
+    const tramos = [];
+    padre.forEach((pa, v) => {
+      if (pa < 0) return;
+      const n = nodos[v]; const tipo = tipoDe(n);
+      porTipo[tipo] += manhattan(nodos[pa], n) + bajada(n.tipo, alto);
+      if (n.tipo !== 'q') puntosTipo[tipo]++;
+      tramos.push({ a: nodos[pa], b: n, tipo, clave: n.clave });
+    });
+    // La bajada del tablero va como los tramos que salen de él (embutida si alguno lo es)
+    const hijos = tramos.filter((x) => x.a === T);
+    if (feed.length) porTipo[hijos.length ? (hijos.some((x) => x.tipo === 'embutido') ? 'embutido' : 'vista') : defecto] += bajT;
     let canalSw = 0; let cableSw = 0; let lejos = feed.length ? Math.max(...feed.map((p, j) => desde[j + 1] + bajada(p.tipo, alto))) : 0;
-    const tramosSw = [];
     for (const s of sws) {
       const grupo = feed.filter((p) => p.tipo === 'c' && p.letra === s.letra);
       const cand = grupo.length ? grupo : feed;
@@ -257,7 +282,9 @@ export function estimarRecorridos(modelo, r) {
       for (const p of cand) if (dest === T || manhattan(s, p) < manhattan(s, dest)) { dest = p; jd = nodos.indexOf(p); }
       const seg = manhattan(s, dest) + bajada('i', alto);
       const hilos = sws.filter((x) => x.letra === s.letra).length >= 2 ? 3 : 2;
-      canalSw += seg; cableSw += seg * hilos; tramosSw.push([dest, s]);
+      canalSw += seg; cableSw += seg * hilos;
+      const tipo = tipoDe(s); porTipo[tipo] += seg; puntosTipo[tipo]++;
+      tramos.push({ a: dest, b: s, tipo, clave: s.clave });
       lejos = Math.max(lejos, desde[jd] + seg);
     }
     let retorno = 0;
@@ -272,15 +299,16 @@ export function estimarRecorridos(modelo, r) {
       id: c.id, tipo: c.tipo, nombre: c.tipo === 'Equipo dedicado' ? (c.partes?.[0]?.nombre || c.tipo) : c.tipo.split(' (')[0],
       color: COLORES[ci % COLORES.length], puntos: todos.length, interruptores: sws.length,
       canal: Math.ceil(canal), cable: Math.ceil(cable), retorno: Math.ceil(retorno), masLejano: todos.length ? Math.ceil(lejos + bajT) : 0,
-      tramos: [...padre.map((p, v) => (p >= 0 ? [nodos[p], nodos[v]] : null)).filter(Boolean), ...tramosSw],
+      porTipo, puntosTipo, tramos,
       nodos: todos,
     };
     porCircuito[c.id] = est; lista.push(est);
   });
-  const total = { canal: lista.reduce((a, x) => a + x.canal, 0), cable: lista.reduce((a, x) => a + x.cable, 0) };
+  const total = { canal: lista.reduce((a, x) => a + x.canal, 0), cable: lista.reduce((a, x) => a + x.cable, 0),
+    porTipo: { embutido: lista.reduce((a, x) => a + x.porTipo.embutido, 0), vista: lista.reduce((a, x) => a + x.porTipo.vista, 0) } };
   const masLejano = lista.reduce((a, x) => Math.max(a, x.masLejano), 0);
   const nInterruptores = lista.reduce((a, x) => a + x.interruptores, 0);
-  return { porCircuito, lista, total, masLejano, alto, interruptores: nInterruptores };
+  return { porCircuito, lista, total, masLejano, alto, interruptores: nInterruptores, defecto };
 }
 
 // Atajo para la cotización: estimación desde el estado guardado, sin modificarlo. Devuelve null si el plano no se usa.
