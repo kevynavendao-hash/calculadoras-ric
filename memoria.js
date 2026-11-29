@@ -502,6 +502,7 @@ export function memoriaDesdeInstalacion(p, r, est = null, nombres = {}) {
   return {
     info: { proyecto: nombres.tipo ? `Nueva instalación: ${nombres.tipo}` : 'Nueva instalación', cliente: '', direccion: '', autor: '' },
     origen: 'instalacion',
+    exigencias: { reunion: !!nombres.reunion, edificio: !!p.edificio, explosivo: !!p.explosivo, mt: !!p.mt },
     datos: { ...DATOS_DEFECTO, fpObj: '0.93', banco: false },
     tableros: [{
       id: 'tg', nombre: 'T.G.', desde: '', fases: tri ? '3' : '1', fd: String(Math.round(fd * 1000) / 1000),
@@ -516,4 +517,19 @@ export function memoriaDesdeInstalacion(p, r, est = null, nombres = {}) {
     canalizaciones,
     tierra: { electrodo: 'pica', subestacion: false, Le: '1.5', Pe: '', med: [], capas: [], A: '', B: '', he: '0.6', ret: '', Sc: '', union: 'exotermica', t: '0.5', If: '', VS: '50', I0: '0.03', rhoManual: '' },
   };
+}
+
+// ---------- RIC N°18: cuándo se exige memoria explicativa ----------
+// 6.2.1: sobre 10 kW; edificios y conjuntos habitacionales; locales de reunión de personas o ambientes
+// explosivos; empalme en media tensión. 6.4.1: con memoria, también informe de imágenes.
+// 6.2.3.2.8: sobre 20 kW o en media tensión, además selectividad, iluminación y diseño de la puesta a tierra.
+export function exigenciasRIC18({ kW = 0, reunion = false, edificio = false, explosivo = false, mt = false } = {}) {
+  const motivos = [];
+  if (kW > 10) motivos.push({ ref: '6.2.1.1', texto: `Potencia de ${txt(kW, 1)} kW, sobre 10 kW` });
+  if (edificio) motivos.push({ ref: '6.2.1.2', texto: 'Edificio o conjunto habitacional, cualquiera sea la potencia' });
+  if (reunion) motivos.push({ ref: '6.2.1.3', texto: 'Local de reunión de personas, cualquiera sea la potencia' });
+  if (explosivo) motivos.push({ ref: '6.2.1.3', texto: 'Ambiente explosivo, cualquiera sea la potencia' });
+  if (mt) motivos.push({ ref: '6.2.1.4', texto: 'Empalme en media tensión, cualquiera sea la potencia' });
+  const memoria = motivos.length > 0;
+  return { kW, memoria, motivos, imagenes: memoria, adicionales: kW > 20 || mt };
 }

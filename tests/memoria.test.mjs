@@ -178,3 +178,14 @@ test('memoria desde Nueva instalación: casa monofásica', () => {
   assert.equal(m.tableros[0].kc, '1.25');
   assert.ok(m.tableros[0].circuitos.some((c) => c.fp === '0.85'));
 });
+
+test('RIC N°18: cuándo se exige memoria explicativa', () => {
+  const casa = M.exigenciasRIC18({ kW: 8.5 });
+  assert.equal(casa.memoria, false); assert.equal(casa.imagenes, false);
+  const grande = M.exigenciasRIC18({ kW: 12 });
+  assert.equal(grande.memoria, true); assert.deepEqual(grande.motivos.map((x) => x.ref), ['6.2.1.1']); assert.equal(grande.adicionales, false);
+  assert.equal(M.exigenciasRIC18({ kW: 25 }).adicionales, true);
+  assert.deepEqual(M.exigenciasRIC18({ kW: 3, edificio: true, reunion: true, explosivo: true, mt: true }).motivos.map((x) => x.ref), ['6.2.1.2', '6.2.1.3', '6.2.1.3', '6.2.1.4']);
+  assert.equal(M.exigenciasRIC18({ kW: 3, mt: true }).adicionales, true);
+  assert.equal(M.exigenciasRIC18({ kW: 10 }).memoria, false);
+});

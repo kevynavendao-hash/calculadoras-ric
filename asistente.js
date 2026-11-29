@@ -3,7 +3,7 @@ import { TIPOS_INSTALACION, RECINTOS, CANALIZACIONES, minimosRecinto, calcularIn
 import { diagramaUnilineal } from './unilineal.js';
 import { montarPlano } from './plano-ui.js';
 import { estimacionDesdeEstado } from './plano.js';
-import { memoriaDesdeInstalacion } from './memoria.js';
+import { memoriaDesdeInstalacion, exigenciasRIC18 } from './memoria.js';
 import { esNativo, guardarArchivo, compartirArchivo } from './nativo.js';
 
 const fmt = (x, d = 2) => (x == null || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d }));
@@ -66,7 +66,7 @@ const coma = (x) => String(Math.round(x * 100) / 100).replace('.', ',');
 export function paramsDesdeEstado(s) {
   return {
     tipo: s.tipo, sistema: s.sistema, canalizaciones: s.canalizaciones?.length ? s.canalizaciones : ['embutido'], canalAlimentador: s.canalAlimentador,
-    costero: s.costero, largoAlimentador: num(s.largoAlimentador), largoCircuito: num(s.largoCircuito), temp: num(s.temp) || 30,
+    costero: s.costero, edificio: !!s.edificio, explosivo: !!s.explosivo, mt: !!s.mt, largoAlimentador: num(s.largoAlimentador), largoCircuito: num(s.largoCircuito), temp: num(s.temp) || 30,
     recintos: (s.recintos || []).map((r) => ({ tipo: r.tipo, nombre: r.nombre, area: num(r.area) ?? superficie(r), centros: num(r.centros), wCentro: num(r.wCentro), enchufes: num(r.enchufes), wEnchufe: num(r.wEnchufe) })),
     equipos: (s.equipos || []).map((e) => ({ nombre: e.nombre, W: num(e.W), motor: !!e.motor })),
   };
@@ -114,6 +114,10 @@ export function vistaAsistente(app, state, save, setTitle) {
         <div class="field"><span>¿Cómo irán las canalizaciones? (marca todas las que apliquen)</span>
           ${Object.entries(CANALIZACIONES).map(([k, l]) => `<label class="chk"><input type="checkbox" data-canal="${k}" ${s.canalizaciones.includes(k) ? 'checked' : ''}> ${l}</label>`).join('')}
           <label class="chk"><input type="checkbox" data-g="costero" ${s.costero ? 'checked' : ''}> Zona costera o ambiente corrosivo</label></div>
+        <div class="field"><span>¿Aplica alguno de estos casos? (exigen memoria explicativa, RIC N°18 6.2.1)</span>
+          <label class="chk"><input type="checkbox" data-g="edificio" ${s.edificio ? 'checked' : ''}> Edificio o conjunto habitacional</label>
+          <label class="chk"><input type="checkbox" data-g="explosivo" ${s.explosivo ? 'checked' : ''}> Ambiente explosivo (por ejemplo, estación de servicio)</label>
+          <label class="chk"><input type="checkbox" data-g="mt" ${s.mt ? 'checked' : ''}> Empalme en media tensión</label></div>
         <h3>2. Alimentador y distancias</h3>
         <div class="g2">
           <label class="field"><span>Largo empalme → tablero (m)</span><input data-g="largoAlimentador" inputmode="decimal" value="${esc(s.largoAlimentador)}"></label>
@@ -228,7 +232,7 @@ export function vistaAsistente(app, state, save, setTitle) {
     }
     let est = null;
     try { est = estimacionDesdeEstado(s, r); } catch (err) { console.error(err); }
-    const m = memoriaDesdeInstalacion(p, r, est, { tipo: r.tipoInfo.nombre.split(' (')[0], canal: CANALIZACIONES });
+    const m = memoriaDesdeInstalacion(p, r, est, { tipo: r.tipoInfo.nombre.split(' (')[0], canal: CANALIZACIONES, reunion: r.tipoInfo.reunion });
     if (actual?.info) { m.info.autor = actual.info.autor || ''; if (actual.origen === 'instalacion') Object.assign(m.info, { proyecto: actual.info.proyecto || m.info.proyecto, cliente: actual.info.cliente || '', direccion: actual.info.direccion || '' }); }
     if (actual?.origen === 'instalacion') {
       // Conserva lo que se completó en la memoria (cortocircuito y tierra) al volver a traer el proyecto
@@ -242,6 +246,27 @@ export function vistaAsistente(app, state, save, setTitle) {
 
   function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
   render();
+}
+
+// Aviso de memoria explicativa según RIC N°18, con atajo a la memoria de cálculo
+function htmlExigencias(r, p) {
+  const ex = exigenciasRIC18({ kW: r.Ptotal / 1000, reunion: r.tipoInfo.reunion, edificio: p.edificio, explosivo: p.explosivo, mt: p.mt });
+  const cuerpo = ex.memoria
+    ? `<div class="big"><span class="badge bad">Obligatoria</span></div>
+      <p>Este proyecto necesita memoria explicativa porque:</p>
+      <ul>${ex.motivos.map((x) => `<li>${x.texto} (${x.ref}).</li>`).join('')}</ul>
+      <p>También debes presentar el <b>informe de imágenes</b> de la instalación ejecutada (6.4.1).</p>
+      ${ex.adicionales ? '<p class="warn-s">Por estar sobre 20 kW o en media tensión, la memoria debe incluir además el estudio de coordinación y selectividad de protecciones, los cálculos de iluminación y el cálculo y diseño de la puesta a tierra, con el registro de la medición de resistividad del terreno (6.2.3.2.8).</p>' : ''}`
+    : `<div class="big"><span class="badge ok">No obligatoria</span></div>
+      <p>Con ${fmt(ex.kW, 1)} kW (hasta 10 kW) y sin ninguno de los otros casos del punto 6.2.1, la memoria explicativa no es obligatoria. Igual puedes generarla.</p>`;
+  return `<div class="result">
+    <h3>Memoria explicativa</h3>
+    ${cuerpo}
+    <p class="note">Se usa la potencia instalada total como potencia declarada. Los otros casos (edificio, ambiente explosivo, media tensión) se marcan en "1. Tipo de instalación".</p>
+    <div class="actions"><button type="button" id="a-memoria">📐 Abrir en Memoria de cálculo</button></div>
+    <p class="note">La memoria de cálculo trae los circuitos, el alimentador, las caídas de tensión, las canalizaciones y la puesta a tierra. Ahí completas la Ik del empalme y la resistividad del terreno, y generas el PDF.</p>
+    <p class="ref">📘 RIC N°18, puntos 6.2.1, 6.2.3 y 6.4.1.</p>
+  </div>`;
 }
 
 function resultado(r, p, ej) {
@@ -265,6 +290,8 @@ function resultado(r, p, ej) {
     </table>
     <p class="ref">📘 RIC N°03 tabla 3.1: el factor se aplica a iluminación y enchufes; los equipos se suman al 100%.</p>
   </div>
+
+  ${htmlExigencias(r, p)}
 
   ${r.faltantes.length ? `<div class="result falt"><h3>Datos que faltan</h3><ul>${r.faltantes.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></div>` : ''}
 
@@ -323,12 +350,6 @@ function resultado(r, p, ej) {
       <tr><td>Caída de tensión</td><td>${fmt(al.caidaMm)} % (máx. 3%)</td></tr></table>
       <p class="ref">📘 RIC N°03 5.1.2 y 5.1.3, RIC N°04 tablas 4.2, 4.4 (90 °C), 4.19 y 4.21, RIC N°06 anexo 6.7.</p>`
     : '<p class="placeholder">Indica el largo del alimentador para dimensionarlo.</p>'}
-  </div>
-
-  <div class="result">
-    <h3>Memoria de cálculo</h3>
-    <p class="note">Lleva este proyecto a la memoria de cálculo: cuadro de cargas, alimentador, caída de tensión de cada circuito${p.largoCircuito ? '' : ' (con el largo del plano o el típico)'}, canalizaciones y puesta a tierra. Ahí completas la Ik del empalme y la resistividad del terreno, y generas el PDF.</p>
-    <div class="actions"><button type="button" id="a-memoria">📐 Abrir en Memoria de cálculo</button></div>
   </div>
 
   <div class="result">
