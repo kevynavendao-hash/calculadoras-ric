@@ -296,9 +296,19 @@ export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO, est = nul
   const enchufes = r.recintos.reduce((a, x) => a + (x.nE || 0), 0);
   // Interruptores: los del plano si se usa; si no, uno por recinto con centros
   const recCentros = est?.interruptores ?? r.recintos.filter((x) => x.nC > 0).length;
-  add('mat', 'Enchufe doble o triple 10/16 A con caja', 'un', enchufes);
-  add('mat', 'Interruptor de iluminación con caja (revisar según comandos)', 'un', recCentros);
-  add('mat', 'Caja de derivación para centro de iluminación', 'un', centros);
+  const ct = est?.cajasTipo;
+  if (ct) { // con plano: artefactos y cajas por separado, embutidas o sobrepuestas según el tramo que llega a cada una
+    add('mat', 'Enchufe doble o triple 10/16 A', 'un', enchufes);
+    add('mat', 'Interruptor de iluminación (revisar según comandos)', 'un', recCentros);
+    const caja = (desc, g) => { add('mat', `${desc} embutida`, 'un', ct[g].embutido); add('mat', `${desc} sobrepuesta`, 'un', ct[g].vista); };
+    caja('Caja para centro de iluminación', 'centro');
+    caja('Caja rectangular para enchufe, interruptor o equipo', 'artefacto');
+    caja('Caja de derivación para uniones y derivaciones', 'derivacion');
+  } else {
+    add('mat', 'Enchufe doble o triple 10/16 A con caja', 'un', enchufes);
+    add('mat', 'Interruptor de iluminación con caja (revisar según comandos)', 'un', recCentros);
+    add('mat', 'Caja de derivación para centro de iluminación', 'un', centros);
+  }
   add('mat', 'Puesta a tierra: barra Copperweld, conector y camarilla de registro', 'kit', 1);
   add('mat', 'Fijaciones, terminales, huincha aislante y misceláneos', 'gl', 1);
 

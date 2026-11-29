@@ -233,3 +233,73 @@ test('cotización: tubería separada en embutida y sobrepuesta, con abrazaderas 
   const it2 = materialesDesdeInstalacion(r, p, undefined, estimacionDesdeEstado(s2, r)).items;
   assert.ok(!it2.some((x) => /^Abrazaderas/.test(x.desc) || x.tarifa === 'punto_vista'));
 });
+
+test('cajas de derivación: cortan un tramo en dos partes, cada una con su tipo', () => {
+  // Caja entre los dos centros del living: el tramo centro 1 → caja queda sobrepuesto, caja → centro 2 sigue embutido
+  const m = living(); m.canal = 'embutido';
+  m.cajas = [{ x: 2, y: 1.5, c: 'C1', ctipo: 'Iluminación', can: 'vista' }];
+  let e = estimarRecorridos(m, rLiving); let c = e.porCircuito.C1;
+  assert.equal(e.cajas, 1); assert.equal(c.cajas, 1);
+  assert.equal(c.canal, Math.ceil(7.7), 'la caja sobre el recorrido no agrega metros');
+  assert.ok(Math.abs(c.porTipo.vista - 1) < 1e-9);
+  assert.deepEqual(c.puntosTipo, { embutido: 3, vista: 0 }, 'la caja no cuenta como punto');
+  // Caja en el tramo del interruptor, justo sobre él: por el cielo embutido y la bajada sobrepuesta
+  m.cajas = [{ x: 2, y: 3, c: 'C1', ctipo: 'Iluminación', sw: '0|i|0', can: null }];
+  m.salas[0].can = { c: [null, null], e: [], i: ['vista'] };
+  c = estimarRecorridos(m, rLiving).porCircuito.C1;
+  assert.ok(Math.abs(c.porTipo.vista - 1.3) < 1e-9);
+  assert.equal(c.cajas, 1);
+  assert.ok(c.tramos.some((tr) => tr.clave === 'k|0' && tr.tipo === 'embutido' && Math.abs(tr.largo - 2.5) < 1e-9));
+  // Caja lejos de todo recorrido o de un circuito que ya no existe: no se usa ni suma metros
+  m.salas[0].can = { c: [null, null], e: [], i: [null] };
+  m.cajas = [{ x: 9, y: 9, c: 'C1', ctipo: 'Iluminación' }, { x: 2, y: 1.5, c: 'C1', ctipo: 'Enchufes' }];
+  e = estimarRecorridos(m, rLiving);
+  assert.equal(e.cajas, 0); assert.equal(e.porCircuito.C1.canal, Math.ceil(7.7));
+});
+
+test('cajas de derivación: sobre un enchufe, la bajada puede ser de otro tipo que el tramo por el cielo', () => {
+  const m = { salas: [{ i: 0, k: 0, nombre: 'Living', tipo: 'living', x: 0, y: 0, w: 4, h: 3, pts: { c: [], e: [[0.5, 0]], i: [] }, let: { c: [], i: [] }, can: { c: [], e: ['vista'], i: [] } }],
+    tablero: [0, 1.5], equipos: [], alto: 2.4, canal: 'embutido', cajas: [] };
+  const rE = { circuitos: [{ id: 'C1', tipo: 'Enchufes', partes: [{ nombre: 'Living', n: 1 }] }] };
+  let c = estimarRecorridos(m, rE).porCircuito.C1;
+  assert.ok(Math.abs(c.porTipo.vista - (3.5 + 2.1 + 0.9)) < 1e-9); // sin caja: todo sobrepuesto, también la bajada del tablero
+  m.cajas = [{ x: 2, y: 0, c: 'C1', ctipo: 'Enchufes', can: null }];
+  c = estimarRecorridos(m, rE).porCircuito.C1;
+  assert.equal(c.cajas, 1);
+  assert.ok(Math.abs(c.porTipo.vista - 2.1) < 1e-9);
+  assert.ok(Math.abs(c.porTipo.embutido - (3.5 + 0.9)) < 1e-9);
+});
+
+test('cotización: cuenta las cajas de derivación del plano', () => {
+  const s = casa(); const r = calcular(s); const p = paramsDesdeEstado(s);
+  const m = prepararPlano(s, r); s.plano.usar = true;
+  const e0 = estimarRecorridos(m, r);
+  const tr = e0.porCircuito.C1.tramos.find((x) => x.a.tipo !== 't' && x.b.tipo === 'c' && x.a.x === x.b.x);
+  s.plano.cajas.push({ x: tr.b.x, y: (tr.a.y + tr.b.y) / 2, c: 'C1', ctipo: 'Iluminación', can: 'vista' });
+  const est = estimacionDesdeEstado(s, r);
+  assert.equal(est.cajas, 1);
+  const items = materialesDesdeInstalacion(r, p, undefined, est).items;
+  const n = (re) => items.filter((x) => re.test(x.desc)).reduce((a, x) => a + x.cant, 0);
+  // Derivaciones: la caja puesta a mano más una en cada enchufe o equipo desde el que sigue el recorrido
+  const e0d = e0.cajasTipo.derivacion.embutido + e0.cajasTipo.derivacion.vista;
+  assert.equal(n(/^Caja de derivación para uniones/), e0d + 1);
+  assert.equal(n(/^Caja de derivación para uniones y derivaciones sobrepuesta/), est.cajasTipo.derivacion.vista);
+  assert.ok(est.cajasTipo.derivacion.vista >= 1);
+  // Una caja por centro y una por enchufe, interruptor o equipo
+  const pts = m.salas.reduce((a, x) => ({ c: a.c + x.pts.c.length, ei: a.ei + x.pts.e.length + x.pts.i.length }), { c: 0, ei: 0 });
+  assert.equal(n(/^Caja para centro/), pts.c);
+  assert.equal(n(/^Caja rectangular/), pts.ei + m.equipos.length);
+  assert.ok(!items.some((x) => /con caja/.test(x.desc)));
+  assert.ok(materialesDesdeInstalacion(r, p).items.some((x) => /^Enchufe doble o triple 10\/16 A con caja/.test(x.desc)), 'sin plano se mantiene como antes');
+});
+
+test('cajas automáticas: una de derivación sobre cada enchufe desde el que sigue el recorrido', () => {
+  // Tres enchufes en fila en la pared de arriba: el primero y el segundo tienen derivación, el último no
+  const m = { salas: [{ i: 0, k: 0, nombre: 'Living', tipo: 'living', x: 0, y: 0, w: 6, h: 3, pts: { c: [], e: [[0.25, 0], [0.5, 0], [0.75, 0]], i: [] }, let: { c: [], i: [] }, can: { c: [], e: [null, null, 'vista'], i: [] } }],
+    tablero: [0, 1.5], equipos: [], alto: 2.4, canal: 'embutido', cajas: [] };
+  const rE = { circuitos: [{ id: 'C1', tipo: 'Enchufes', partes: [{ nombre: 'Living', n: 3 }] }] };
+  const ct = estimarRecorridos(m, rE).cajasTipo;
+  assert.deepEqual(ct.artefacto, { embutido: 2, vista: 1 });
+  assert.deepEqual(ct.derivacion, { embutido: 2, vista: 0 });
+  assert.deepEqual(ct.centro, { embutido: 0, vista: 0 });
+});

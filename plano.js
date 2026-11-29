@@ -158,7 +158,9 @@ export function prepararPlano(s, r) {
     }
     equipos.push({ k, nombre, x: e.px, y: e.py, can: tipoValido(e.can) });
   }
-  return { salas, tablero: s.plano.tablero || [0, 0], equipos, alto: num(s.plano.alto) || ALTO_DEFECTO, canal: tramoDefecto(s.canalizaciones) };
+  // Cajas de derivación puestas por la persona: { x, y, c (circuito), ctipo, sw (interruptor, si va en su tramo), can }
+  if (!Array.isArray(s.plano.cajas)) s.plano.cajas = [];
+  return { salas, tablero: s.plano.tablero || [0, 0], equipos, cajas: s.plano.cajas, alto: num(s.plano.alto) || ALTO_DEFECTO, canal: tramoDefecto(s.canalizaciones) };
 }
 
 // Coordenadas absolutas de los puntos de una sala
@@ -223,6 +225,12 @@ export function estimarRecorridos(modelo, r) {
   const T = { x: modelo.tablero[0], y: modelo.tablero[1], tipo: 't' };
   const bajT = bajada('t', alto);
   const circuitos = r.circuitos || [];
+  // Cajas de derivación: se quedan con su circuito mientras siga existiendo con el mismo tipo
+  const usadas = new Set();
+  const cajas = (modelo.cajas || []).map((k, n) => {
+    const c = circuitos.find((x) => x.id === k.c && (!k.ctipo || x.tipo === k.ctipo));
+    return { x: k.x, y: k.y, tipo: 'k', can: tipoValido(k.can), clave: `k|${n}`, sw: k.sw || null, circ: c ? c.id : null };
+  });
 
   // 1) Centros, enchufes y equipos de cada circuito
   const feeds = circuitos.map((c) => {
@@ -257,36 +265,76 @@ export function estimarRecorridos(modelo, r) {
   const porCircuito = {}; const lista = [];
   circuitos.forEach((c, ci) => {
     const feed = feeds[ci]; const sws = interruptores[ci];
-    const nodos = [T, ...feed];
-    const { padre, desde, largo } = arbol(nodos);
+    // Cajas de derivación del circuito. Van antes que los puntos: si una cae justo sobre un punto, queda como su caja
+    // (así la bajada a ese punto puede ser de otro tipo que el tramo por el cielo).
+    const ks = cajas.filter((k) => !k.sw && k.circ === c.id);
+    const nodos = [T, ...ks, ...feed];
+    const { padre, desde } = arbol(nodos);
+    // Una caja que queda en la punta (sin nada después) no es parte del recorrido
+    for (let cambio = true; cambio;) {
+      cambio = false;
+      for (let v = 1; v < nodos.length; v++) {
+        if (nodos[v].tipo === 'k' && padre[v] >= 0 && !padre.includes(v)) { padre[v] = -1; cambio = true; }
+      }
+    }
+    const largo = padre.reduce((a, pa, v) => a + (pa >= 0 ? manhattan(nodos[pa], nodos[v]) : 0), 0);
     const bajadas = feed.reduce((a, p) => a + bajada(p.tipo, alto), 0);
     const base = feed.length ? largo + bajadas + bajT : 0;
-    // Metros por tipo: cada tramo (horizontal + bajada) toma el tipo del punto al que llega; la bajada del tablero, el de la instalación
+    // Metros por tipo: cada tramo (horizontal + bajada) toma el tipo del punto o caja al que llega
     const porTipo = { embutido: 0, vista: 0 }; const puntosTipo = { embutido: 0, vista: 0 };
-    const tramos = [];
+    const tramos = []; let nCajas = 0;
+    const esPunto = (n) => n.tipo === 'c' || n.tipo === 'e' || n.tipo === 'i';
     padre.forEach((pa, v) => {
       if (pa < 0) return;
-      const n = nodos[v]; const tipo = tipoDe(n);
-      porTipo[tipo] += manhattan(nodos[pa], n) + bajada(n.tipo, alto);
-      if (n.tipo !== 'q') puntosTipo[tipo]++;
-      tramos.push({ a: nodos[pa], b: n, tipo, clave: n.clave });
+      const n = nodos[v]; const tipo = tipoDe(n); const l = manhattan(nodos[pa], n) + bajada(n.tipo, alto);
+      porTipo[tipo] += l;
+      if (esPunto(n)) puntosTipo[tipo]++;
+      if (n.tipo === 'k') { usadas.add(n.clave); nCajas++; }
+      tramos.push({ a: nodos[pa], b: n, tipo, clave: n.clave, largo: l });
     });
     // La bajada del tablero va como los tramos que salen de él (embutida si alguno lo es)
     const hijos = tramos.filter((x) => x.a === T);
     if (feed.length) porTipo[hijos.length ? (hijos.some((x) => x.tipo === 'embutido') ? 'embutido' : 'vista') : defecto] += bajT;
-    let canalSw = 0; let cableSw = 0; let lejos = feed.length ? Math.max(...feed.map((p, j) => desde[j + 1] + bajada(p.tipo, alto))) : 0;
+    let canalSw = 0; let cableSw = 0;
+    let lejos = feed.length ? Math.max(...feed.map((p) => desde[nodos.indexOf(p)] + bajada(p.tipo, alto))) : 0;
     for (const s of sws) {
       const grupo = feed.filter((p) => p.tipo === 'c' && p.letra === s.letra);
       const cand = grupo.length ? grupo : feed;
-      let dest = T; let jd = 0;
-      for (const p of cand) if (dest === T || manhattan(s, p) < manhattan(s, dest)) { dest = p; jd = nodos.indexOf(p); }
-      const seg = manhattan(s, dest) + bajada('i', alto);
+      let dest = T;
+      for (const p of cand) if (dest === T || manhattan(s, p) < manhattan(s, dest)) dest = p;
       const hilos = sws.filter((x) => x.letra === s.letra).length >= 2 ? 3 : 2;
+      const tipoS = tipoDe(s);
+      // Con caja en su tramo: centro → caja (tipo de la caja) y caja → interruptor (tipo del interruptor, con la bajada)
+      const kSw = cajas.find((k) => k.sw === s.clave && !k.usada);
+      let seg;
+      if (kSw) {
+        kSw.usada = true; usadas.add(kSw.clave); nCajas++;
+        const l1 = manhattan(dest, kSw); const l2 = manhattan(kSw, s) + bajada('i', alto);
+        const tipoK = tipoDe(kSw);
+        porTipo[tipoK] += l1; porTipo[tipoS] += l2; seg = l1 + l2;
+        tramos.push({ a: dest, b: kSw, tipo: tipoK, clave: kSw.clave, largo: l1 }, { a: kSw, b: s, tipo: tipoS, clave: s.clave, largo: l2 });
+      } else {
+        seg = manhattan(s, dest) + bajada('i', alto);
+        porTipo[tipoS] += seg;
+        tramos.push({ a: dest, b: s, tipo: tipoS, clave: s.clave, largo: seg });
+      }
+      puntosTipo[tipoS]++;
       canalSw += seg; cableSw += seg * hilos;
-      const tipo = tipoDe(s); porTipo[tipo] += seg; puntosTipo[tipo]++;
-      tramos.push({ a: dest, b: s, tipo, clave: s.clave });
-      lejos = Math.max(lejos, desde[jd] + seg);
+      lejos = Math.max(lejos, desde[nodos.indexOf(dest)] + seg);
     }
+    // Cajas: una por centro, una por artefacto (enchufe, interruptor o equipo) y una de derivación en cada unión
+    // (sobre un enchufe o equipo desde el que sigue el recorrido, y las cajas puestas en el plano). Cada una toma
+    // el tipo del tramo que llega a ella.
+    const cajasTipo = { centro: { embutido: 0, vista: 0 }, artefacto: { embutido: 0, vista: 0 }, derivacion: { embutido: 0, vista: 0 } };
+    nodos.forEach((n, v) => {
+      if (v === 0 || (padre[v] < 0)) return;
+      const tipo = tipoDe(n);
+      if (n.tipo === 'c') cajasTipo.centro[tipo]++;
+      else if (n.tipo === 'e' || n.tipo === 'q') { cajasTipo.artefacto[tipo]++; if (padre.includes(v)) cajasTipo.derivacion[tipo]++; }
+      else if (n.tipo === 'k') cajasTipo.derivacion[tipo]++;
+    });
+    for (const s of sws) cajasTipo.artefacto[tipoDe(s)]++;
+    for (const k of cajas) if (k.usada && sws.some((s) => s.clave === k.sw)) cajasTipo.derivacion[tipoDe(k)]++;
     let retorno = 0;
     for (const L of new Set(sws.map((s) => s.letra))) {
       const g = feed.filter((p) => p.tipo === 'c' && p.letra === L);
@@ -297,7 +345,7 @@ export function estimarRecorridos(modelo, r) {
     const todos = [...feed, ...sws];
     const est = {
       id: c.id, tipo: c.tipo, nombre: c.tipo === 'Equipo dedicado' ? (c.partes?.[0]?.nombre || c.tipo) : c.tipo.split(' (')[0],
-      color: COLORES[ci % COLORES.length], puntos: todos.length, interruptores: sws.length,
+      color: COLORES[ci % COLORES.length], puntos: todos.length, interruptores: sws.length, cajas: nCajas, cajasTipo,
       canal: Math.ceil(canal), cable: Math.ceil(cable), retorno: Math.ceil(retorno), masLejano: todos.length ? Math.ceil(lejos + bajT) : 0,
       porTipo, puntosTipo, tramos,
       nodos: todos,
@@ -308,7 +356,11 @@ export function estimarRecorridos(modelo, r) {
     porTipo: { embutido: lista.reduce((a, x) => a + x.porTipo.embutido, 0), vista: lista.reduce((a, x) => a + x.porTipo.vista, 0) } };
   const masLejano = lista.reduce((a, x) => Math.max(a, x.masLejano), 0);
   const nInterruptores = lista.reduce((a, x) => a + x.interruptores, 0);
-  return { porCircuito, lista, total, masLejano, alto, interruptores: nInterruptores, defecto };
+  const cajasTipo = {};
+  for (const g of ['centro', 'artefacto', 'derivacion']) {
+    cajasTipo[g] = { embutido: lista.reduce((a, x) => a + x.cajasTipo[g].embutido, 0), vista: lista.reduce((a, x) => a + x.cajasTipo[g].vista, 0) };
+  }
+  return { porCircuito, lista, total, masLejano, alto, interruptores: nInterruptores, defecto, cajas: usadas.size, cajasUsadas: usadas, cajasTipo };
 }
 
 // Atajo para la cotización: estimación desde el estado guardado, sin modificarlo. Devuelve null si el plano no se usa.
