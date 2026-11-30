@@ -43,6 +43,136 @@ export function anguloOptimo(lat) {
   return { anual: 3.7 + 0.69 * phi, invierno: phi + 15, verano: Math.max(0, phi - 15) };
 }
 
+// ---------- Radiación sobre el plano de los paneles ----------
+// Modelo (Duffie y Beckman, "Solar Engineering of Thermal Processes"): un día tipo por mes (Klein), radiación
+// extraterrestre, índice de claridad constante que reproduce las horas sol pico anuales del lugar, fracción difusa de
+// Erbs, reparto en el día de Collares-Pereira y Rabl (global) y Liu y Jordan (difusa), y paso al plano inclinado con el
+// modelo de cielo anisotrópico HDKR (Hay, Davies, Klucher y Reindl) más el reflejo del suelo (albedo 0,2).
+// Orientación (azimut) en grados desde el norte, hacia el este: N 0°, E 90°, S 180°, O 270°.
+const RAD = Math.PI / 180;
+const DIA_TIPO = [17, 47, 75, 105, 135, 162, 198, 228, 258, 288, 318, 344];
+const DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const GSC = 1367; // W/m²
+const PASOS = 48;
+export const MESES_INVIERNO = [5, 6, 7]; // junio a agosto
+export const MESES_VERANO = [11, 0, 1]; // diciembre a febrero
+
+export const ORIENTACIONES = [['N', 'Norte', 0], ['NE', 'Noreste', 45], ['E', 'Este', 90], ['SE', 'Sureste', 135], ['S', 'Sur', 180], ['SO', 'Suroeste', 225], ['O', 'Oeste', 270], ['NO', 'Noroeste', 315]];
+const norm360 = (a) => ((a % 360) + 360) % 360;
+// Azimut desde una orientación de la lista ('N', 'NE'…) o un ángulo escrito
+export const azimutDe = (orient, az) => ORIENTACIONES.find((o) => o[0] === orient)?.[2] ?? (Number.isFinite(az) ? norm360(az) : 0);
+export function nombreOrientacion(az) {
+  const a = norm360(az);
+  const o = ORIENTACIONES[Math.round(a / 45) % 8];
+  return Math.abs(a - o[2]) < 0.5 || Math.abs(a - o[2] - 360) < 0.5 ? o[1] : `${o[1]} (${fmtN(a)}°)`;
+}
+// Horas sol pico de la ciudad de la lista con la latitud más cercana
+export const hspCercana = (lat) => [...CIUDADES].sort((a, b) => Math.abs(a[1] - Math.abs(lat)) - Math.abs(b[1] - Math.abs(lat)))[0][2];
+// Pendiente en porcentaje a grados
+export const gradosDesdePct = (pct) => Math.atan(pct / 100) / RAD;
+
+function diaTipo(phi, n) {
+  const d = 23.45 * Math.sin(RAD * (360 * (284 + n)) / 365) * RAD;
+  const ws = Math.acos(Math.max(-1, Math.min(1, -Math.tan(phi) * Math.tan(d))));
+  const E0 = 1 + 0.033 * Math.cos(RAD * (360 * n) / 365);
+  const H0 = (24 / Math.PI) * GSC * E0 * (Math.cos(phi) * Math.cos(d) * Math.sin(ws) + ws * Math.sin(phi) * Math.sin(d));
+  return { d, ws, E0, H0 };
+}
+const cacheDias = new Map();
+function diasTipo(lat) {
+  const k = Math.round(Math.abs(lat) * 100);
+  if (!cacheDias.has(k)) {
+    const phi = -Math.abs(lat) * RAD; // hemisferio sur
+    const ds = DIA_TIPO.map((n) => diaTipo(phi, n));
+    cacheDias.set(k, { phi, ds, H0anual: ds.reduce((a, x, i) => a + x.H0 * DIAS_MES[i], 0) / 365 });
+  }
+  return cacheDias.get(k);
+}
+
+/**
+ * Radiación anual sobre un plano (kWh/m² al año). lat: latitud sur (°); hsp: radiación global horizontal promedio
+ * (kWh/m²·día); beta: inclinación (°); az: azimut desde el norte (°). meses: índices 0-11 para sumar solo esos meses.
+ */
+export function radiacionPlano({ lat, hsp, beta = 0, az = 0, albedo = 0.2, meses = null }) {
+  const { phi, ds, H0anual } = diasTipo(lat);
+  const Kt = Math.min(0.8, Math.max(0.2, (hsp * 1000) / H0anual));
+  const b = beta * RAD; const g = (norm360(az) - 180) * RAD; // azimut de Duffie y Beckman: 0 hacia el sur, este negativo
+  const cb = Math.cos(b); const sb = Math.sin(b); const cg = Math.cos(g); const sg = Math.sin(g);
+  const sf = Math.sin(phi); const cf = Math.cos(phi);
+  let plano = 0; let horizontal = 0;
+  ds.forEach(({ d, ws, E0, H0 }, i) => {
+    if (meses && !meses.includes(i)) return;
+    if (ws <= 0) return;
+    const H = Kt * H0;
+    const fd = ws / RAD <= 81.4 ? 1.391 - 3.56 * Kt + 4.189 * Kt ** 2 - 2.137 * Kt ** 3 : 1.311 - 3.022 * Kt + 3.427 * Kt ** 2 - 1.821 * Kt ** 3;
+    const Hd = fd * H;
+    const a = 0.409 + 0.5016 * Math.sin(ws - 60 * RAD); const bb = 0.6609 - 0.4767 * Math.sin(ws - 60 * RAD);
+    const dw = (2 * ws) / PASOS; const dt = (dw * 12) / Math.PI;
+    const sd = Math.sin(d); const cd = Math.cos(d);
+    let st = 0; let sdf = 0; const pasos = [];
+    for (let k = 0; k < PASOS; k++) {
+      const w = -ws + (k + 0.5) * dw;
+      const base = Math.cos(w) - Math.cos(ws);
+      const rt = (a + bb * Math.cos(w)) * base;
+      st += rt; sdf += base; pasos.push([w, rt, base]);
+    }
+    let HT = 0;
+    for (const [w, rt, rd] of pasos) {
+      const I = (H * rt) / st; const Id = Math.min(I, (Hd * rd) / sdf); const Ib = I - Id;
+      const cz = cf * cd * Math.cos(w) + sf * sd;
+      const ct = sd * sf * cb - sd * cf * sb * cg + cd * cf * cb * Math.cos(w) + cd * sf * sb * cg * Math.cos(w) + cd * sb * sg * Math.sin(w);
+      const Rb = cz > 0 ? Math.max(0, ct) / cz : 0;
+      const I0 = GSC * E0 * cz * dt;
+      const Ai = I0 > 0 ? Math.min(1, Ib / I0) : 0; const f = I > 0 ? Math.sqrt(Ib / I) : 0;
+      HT += (Ib + Id * Ai) * Rb + Id * (1 - Ai) * ((1 + cb) / 2) * (1 + f * Math.sin(b / 2) ** 3) + I * albedo * ((1 - cb) / 2);
+    }
+    plano += HT * DIAS_MES[i]; horizontal += H * DIAS_MES[i];
+  });
+  return { plano: plano / 1000, horizontal: horizontal / 1000, factor: horizontal ? plano / horizontal : 1, Kt };
+}
+
+// Inclinación que capta más en el período, para una orientación dada (búsqueda de sección áurea entre 0° y 90°)
+export function inclinacionOptima({ lat, hsp, az = 0, meses = null }) {
+  const H = (beta) => radiacionPlano({ lat, hsp, beta, az, meses }).plano;
+  const r = (Math.sqrt(5) - 1) / 2;
+  let a = 0; let b = 90;
+  let c = b - r * (b - a); let d = a + r * (b - a); let fc = H(c); let fd = H(d);
+  while (b - a > 0.05) {
+    if (fc > fd) { b = d; d = c; fd = fc; c = b - r * (b - a); fc = H(c); }
+    else { a = c; c = d; fc = fd; d = a + r * (b - a); fd = H(d); }
+  }
+  const beta = Math.round(((a + b) / 2) * 10) / 10;
+  const plano = H(beta);
+  const h0 = H(0);
+  return h0 >= plano ? { beta: 0, plano: h0 } : { beta, plano };
+}
+
+/**
+ * Análisis completo del ángulo: óptimo, pérdidas por inclinación y orientación, y el caso del techo (beta, az).
+ * Las pérdidas se comparan con el mejor caso fijo: paneles al norte con la inclinación óptima.
+ */
+export function analisisAngulo({ lat, hsp, beta = null, az = 0 }) {
+  const opt = inclinacionOptima({ lat, hsp });
+  const H = (b, a = az) => radiacionPlano({ lat, hsp, beta: b, az: a });
+  const perdida = (x) => Math.max(0, (1 - x / opt.plano) * 100);
+  const horizontal = H(0, 0);
+  const lor = anguloOptimo(lat).anual;
+  const ref = beta ?? opt.beta;
+  const caso = beta != null || norm360(az) !== 0 ? H(ref) : null;
+  const filas = [0, 10, 20, 30, 40, 50, 60].map((b) => ({ beta: b, perdida: perdida(H(b).plano) }));
+  return {
+    lat, hsp, optimo: opt.beta, plano: opt.plano, horizontal: horizontal.horizontal,
+    ganancia: opt.plano / horizontal.horizontal, perdidaHorizontal: perdida(horizontal.plano),
+    lorenzo: { beta: lor, perdida: perdida(H(lor, 0).plano) },
+    invierno: inclinacionOptima({ lat, hsp, meses: MESES_INVIERNO }).beta,
+    verano: inclinacionOptima({ lat, hsp, meses: MESES_VERANO }).beta,
+    caso: caso ? { beta: ref, az: norm360(az), plano: caso.plano, factor: caso.factor, perdida: perdida(caso.plano) } : null,
+    porInclinacion: filas,
+    porOrientacion: [0, 45, 90, 135, 180].map((a) => ({ az: a, perdida: perdida(H(ref, a).plano) })),
+    refInclinacion: ref,
+  };
+}
+
 // ---------- Temperatura ----------
 // Tensión de un string corregida por temperatura de celda; coef en %/°C (negativo)
 export const porTemp = (V, coef, T) => V * (1 + (coef / 100) * (T - 25));
@@ -99,24 +229,28 @@ export function proteccionesDC({ Isc, Voc, Ns, Np = 1, coefVoc = -0.28, Tmin = -
 
 // ---------- Inversor ----------
 export function verificarInversor(p) {
-  const { Wp, Voc, Vmp, Isc, coefVoc = -0.28, coefP = -0.35, Tmin = -5, Tcel = 70, Ns, Np = 1, nMppt = 1, Pac, Vmax, mpptMin, mpptMax, ImaxMppt } = p;
+  const { Wp, Voc, Vmp, Isc, Imp, coefVoc = -0.28, coefP = -0.35, Tmin = -5, Tcel = 70, Ns, Np = 1, nMppt = 1, Pac, Vmax, mpptMin, mpptMax, ImaxMppt, IscMppt } = p;
   const n = Ns * Np * nMppt;
   const Pdc = (n * Wp) / 1000;
   const ratio = Pdc / Pac;
   const VocFrio = Ns * porTemp(Voc, coefVoc, Tmin);
   const VmpCalor = Ns * porTemp(Vmp, coefP, Tcel);
   const VmpFrio = Ns * porTemp(Vmp, coefP, Tmin);
-  const Ient = Np * Isc;
+  const Ient = Np * Isc; // corriente de cortocircuito que llega a cada entrada MPPT
+  const Iop = Imp ? Np * Imp : null; // corriente de operación (Impp) por entrada MPPT
   const NsMax = Math.floor(Math.min(Vmax / porTemp(Voc, coefVoc, Tmin), mpptMax / porTemp(Vmp, coefP, Tmin)) + 1e-9);
   const NsMin = Math.ceil(mpptMin / porTemp(Vmp, coefP, Tcel) - 1e-9);
   const ok = {
     vmax: VocFrio <= Vmax,
     mpptMin: VmpCalor >= mpptMin,
     mpptMax: VmpFrio <= mpptMax,
-    corriente: ImaxMppt ? Ient <= ImaxMppt : null,
+    // Isc del arreglo contra la Isc máxima del inversor; sin ese dato se compara, por seguridad, con su corriente máxima
+    corriente: IscMppt ? Ient <= IscMppt : ImaxMppt ? Ient <= ImaxMppt : null,
+    // Impp sobre la corriente máxima de entrada: no es peligroso, pero el inversor recorta y se pierde potencia
+    operacion: Iop != null && ImaxMppt ? Iop <= ImaxMppt + 1e-9 : null,
     ratio: ratio >= 0.9 && ratio <= 1.35,
   };
-  return { n, Pdc, ratio, VocFrio, VmpCalor, VmpFrio, Ient, NsMin, NsMax, ok, cumple: ok.vmax && ok.mpptMin && ok.mpptMax && ok.corriente !== false };
+  return { n, Pdc, ratio, VocFrio, VmpCalor, VmpFrio, Ient, Iop, NsMin, NsMax, ok, cumple: ok.vmax && ok.mpptMin && ok.mpptMax && ok.corriente !== false };
 }
 
 // ---------- Nueva instalación fotovoltaica (proyecto completo) ----------
@@ -124,6 +258,38 @@ export const INVERSORES_KW = [1.5, 2, 2.5, 3, 3.6, 4, 5, 6, 8, 10, 12, 15, 17, 2
 export const PANEL_DEFECTO = { Wp: 550, Voc: 49.6, Vmp: 41.9, Isc: 14, Imp: 13.13, coefVoc: 0.28, coefP: 0.35, Irev: 25, area: 2.6 };
 export const INVERSOR_DEFECTO = { Vmax: 600, mpptMin: 90, mpptMax: 560, ImaxMppt: 16, nMppt: 2 }; // monofásico típico
 export const INVERSOR_DEFECTO_TRI = { Vmax: 1100, mpptMin: 180, mpptMax: 1000, ImaxMppt: 20, nMppt: 2 }; // trifásico típico
+
+// ---------- Modelos comunes (fichas técnicas de los fabricantes, condiciones STC) ----------
+// Referenciales: los fabricantes cambian versiones y valores, así que siempre hay que revisar la ficha del equipo
+// que se compra. coefVoc y coefP en −%/°C (sin signo), area en m².
+export const MODELOS_PANEL = [
+  { id: 'ja-jam54s30-410', nombre: 'JA Solar JAM54S30-410/MR · 410 W', Wp: 410, Voc: 37.32, Vmp: 31.45, Isc: 13.95, Imp: 13.04, coefVoc: 0.275, coefP: 0.35, Irev: 25, area: 1.95 },
+  { id: 'ja-jam72s30-550', nombre: 'JA Solar JAM72S30-550/MR · 550 W', Wp: 550, Voc: 49.9, Vmp: 41.96, Isc: 14, Imp: 13.11, coefVoc: 0.275, coefP: 0.35, Irev: 25, area: 2.58 },
+  { id: 'cs-cs6w-550', nombre: 'Canadian Solar HiKu6 CS6W-550MS · 550 W', Wp: 550, Voc: 49.6, Vmp: 41.7, Isc: 14, Imp: 13.2, coefVoc: 0.26, coefP: 0.34, Irev: 25, area: 2.58 },
+  { id: 'jinko-580n', nombre: 'Jinko Tiger Neo JKM580N-72HL4-V · 580 W', Wp: 580, Voc: 51.02, Vmp: 42.37, Isc: 14.47, Imp: 13.69, coefVoc: 0.25, coefP: 0.29, Irev: 25, area: 2.58 },
+  { id: 'longi-x6-580', nombre: 'LONGi Hi-MO X6 LR5-72HTH-580M · 580 W', Wp: 580, Voc: 52.1, Vmp: 44.06, Isc: 14.2, Imp: 13.17, coefVoc: 0.23, coefP: 0.29, Irev: 25, area: 2.58 },
+];
+// Pac en kW; Iac: corriente máxima de salida (A); ImaxMppt: corriente máxima de entrada por MPPT;
+// IscMppt: corriente de cortocircuito máxima por MPPT (null si la ficha no la indica).
+const huaweiL1 = { Vmax: 600, mpptMin: 90, mpptMax: 530, ImaxMppt: 13.5, IscMppt: 20, nMppt: 2, fase: 'mono' };
+const huaweiM1 = { Vmax: 1100, mpptMin: 140, mpptMax: 980, ImaxMppt: 13.5, IscMppt: 19.5, nMppt: 2, fase: 'tri' };
+const growattMin = { mpptMin: 80, ImaxMppt: 13.5, IscMppt: 16.9, nMppt: 2, fase: 'mono' };
+export const MODELOS_INVERSOR = [
+  { id: 'hw-3ktl-l1', nombre: 'Huawei SUN2000-3KTL-L1 · 3 kW monofásico', ...huaweiL1, Pac: 3, Iac: 15 },
+  { id: 'hw-4ktl-l1', nombre: 'Huawei SUN2000-4KTL-L1 · 4 kW monofásico', ...huaweiL1, Pac: 4, Iac: 20 },
+  { id: 'hw-5ktl-l1', nombre: 'Huawei SUN2000-5KTL-L1 · 5 kW monofásico', ...huaweiL1, Pac: 5, Iac: 25 },
+  { id: 'hw-6ktl-l1', nombre: 'Huawei SUN2000-6KTL-L1 · 6 kW monofásico', ...huaweiL1, Pac: 6, Iac: 27.3 },
+  { id: 'gw-min3000', nombre: 'Growatt MIN 3000TL-X · 3 kW monofásico', ...growattMin, Vmax: 500, mpptMax: 500, Pac: 3, Iac: 13.6 },
+  { id: 'gw-min5000', nombre: 'Growatt MIN 5000TL-X · 5 kW monofásico', ...growattMin, Vmax: 550, mpptMax: 550, Pac: 5, Iac: 22.7 },
+  { id: 'gw-min6000', nombre: 'Growatt MIN 6000TL-X · 6 kW monofásico', ...growattMin, Vmax: 550, mpptMax: 550, Pac: 6, Iac: 27.2 },
+  { id: 'fr-primo-5', nombre: 'Fronius Primo 5.0-1 · 5 kW monofásico', Vmax: 1000, mpptMin: 240, mpptMax: 800, ImaxMppt: 12, IscMppt: 24, nMppt: 2, fase: 'mono', Pac: 5, Iac: null },
+  { id: 'hw-5ktl-m1', nombre: 'Huawei SUN2000-5KTL-M1 · 5 kW trifásico', ...huaweiM1, Pac: 5, Iac: 8.5 },
+  { id: 'hw-8ktl-m1', nombre: 'Huawei SUN2000-8KTL-M1 · 8 kW trifásico', ...huaweiM1, Pac: 8, Iac: 13.5 },
+  { id: 'hw-10ktl-m1', nombre: 'Huawei SUN2000-10KTL-M1 · 10 kW trifásico', ...huaweiM1, Pac: 10, Iac: 16.9 },
+  { id: 'gw-mod10k', nombre: 'Growatt MOD 10KTL3-X · 10 kW trifásico', Vmax: 1100, mpptMin: 140, mpptMax: 1000, ImaxMppt: 13, IscMppt: null, nMppt: 2, fase: 'tri', Pac: 10, Iac: 16.7 },
+];
+export const CAMPOS_PANEL = ['Wp', 'Voc', 'Vmp', 'Isc', 'Imp', 'coefVoc', 'coefP', 'Irev', 'area'];
+export const CAMPOS_INVERSOR = ['Pac', 'Iac', 'Vmax', 'mpptMin', 'mpptMax', 'ImaxMppt', 'IscMppt', 'nMppt'];
 
 // Inversor comercial con relación kWp / kW de hasta 1,25
 export const inversorSugerido = (kWp) => INVERSORES_KW.find((x) => x >= kWp / 1.25 - 1e-9) ?? null;
@@ -151,28 +317,38 @@ export function fvInstalacion(p) {
   const panel = { ...PANEL_DEFECTO, ...def(p.panel) };
   const inv = { ...(p.sistema === 'tri' ? INVERSOR_DEFECTO_TRI : INVERSOR_DEFECTO), ...def(p.inversor) };
   const c = ciudad(p.ciudad);
-  const hsp = p.hsp || c?.[2];
+  const hspH = p.hsp || c?.[2]; // radiación sobre plano horizontal
   const lat = p.lat || c?.[1];
   const coefVoc = -Math.abs(panel.coefVoc); const coefP = -Math.abs(panel.coefP);
   const Tmin = p.Tmin ?? -5; const Tcel = p.Tcel ?? 70;
   const faltan = [];
   if (!p.kWhMes) faltan.push('el consumo mensual');
-  if (!hsp) faltan.push('la ciudad o las horas sol pico');
+  if (!hspH) faltan.push('la ciudad o las horas sol pico');
+  if (p.incl != null && hspH && !lat) faltan.push('la latitud, para calcular la radiación con la inclinación de los paneles');
   if (faltan.length) return { faltan };
+  // Con la inclinación y la orientación de los paneles se usa la radiación sobre su plano; sin ellas, la horizontal
+  let plano = null;
+  if (p.incl != null) {
+    const a = analisisAngulo({ lat, hsp: hspH, beta: p.incl, az: p.az ?? 0 });
+    plano = { incl: p.incl, az: norm360(p.az ?? 0), factor: a.caso.factor, perdida: a.caso.perdida, optimo: a.optimo };
+  }
+  const hsp = plano ? hspH * plano.factor : hspH;
 
   const dim = dimensionarPaneles({ kWhMes: p.kWhMes, hsp, pr: (p.pr ?? 80) / 100, Wp: panel.Wp, cobertura: p.cobertura ?? 100, areaPanel: panel.area });
   const Pac = p.inversor?.Pac || inversorSugerido(dim.kWp);
-  if (!Pac) return { dim, hsp, lat, error: `Se necesitan ${fmtN(dim.kWp)} kWp: es más de lo que cubre un inversor de 100 kW. Divide el proyecto en varios inversores o indica la potencia del inversor que vas a usar.` };
+  if (!Pac) return { dim, hsp, hspH, plano, lat, error: `Se necesitan ${fmtN(dim.kWp)} kWp: es más de lo que cubre un inversor de 100 kW. Divide el proyecto en varios inversores o indica la potencia del inversor que vas a usar.` };
   const NsMax = Math.floor(Math.min(inv.Vmax / porTemp(panel.Voc, coefVoc, Tmin), inv.mpptMax / porTemp(panel.Vmp, coefP, Tmin)) + 1e-9);
   const NsMin = Math.ceil(inv.mpptMin / porTemp(panel.Vmp, coefP, Tcel) - 1e-9);
-  const NpMax = Math.max(1, Math.floor(inv.ImaxMppt / panel.Isc + 1e-9));
+  // Strings en paralelo por MPPT: la Isc del arreglo no pasa la Isc máxima del inversor (o, sin ese dato, su corriente
+  // máxima) y la Impp no pasa la corriente máxima de entrada
+  const NpMax = Math.max(1, Math.min(Math.floor((inv.IscMppt || inv.ImaxMppt) / panel.Isc + 1e-9), Math.floor(inv.ImaxMppt / (panel.Imp || panel.Isc) + 1e-9)));
   const cfg = configurarStrings({ n: dim.n, NsMin, NsMax, nMppt: inv.nMppt, NpMax });
   if (!cfg) {
     const max = NsMax * inv.nMppt * NpMax;
     const error = NsMin > NsMax
       ? 'Con este inversor no se puede armar un string que quede dentro del rango MPPT y bajo la tensión máxima en frío. Revisa los datos del inversor o del panel.'
       : `Con los datos de entrada del inversor caben como máximo ${max} paneles (${inv.nMppt} entrada${inv.nMppt > 1 ? 's' : ''} MPPT × ${NpMax} string${NpMax > 1 ? 's' : ''} × ${NsMax} módulos) y se necesitan ${dim.n}. Ingresa los datos de la ficha de un inversor de ${fmtN(Pac)} kW, que suele tener más entradas MPPT o más corriente por entrada, o divide el sistema en varios inversores.`;
-    return { dim, hsp, lat, Pac, NsMin, NsMax, NpMax, error };
+    return { dim, hsp, hspH, plano, lat, Pac, NsMin, NsMax, NpMax, error };
   }
   const kWp = (cfg.total * panel.Wp) / 1000;
   const invr = verificarInversor({ ...panel, ...inv, coefVoc, coefP, Tmin, Tcel, Ns: cfg.Ns, Np: cfg.Np, nMppt: cfg.m, Pac });
@@ -188,7 +364,7 @@ export function fvInstalacion(p) {
   const P = Math.min(kWp, Pac);
   const ac = ladoCA({ Pac, Iac: p.inversor?.Iac, sistema: p.sistema, L: p.Lac || 0, P, inyeccionDC: p.inyeccionDC, metodo: p.metodoAC });
   return {
-    dim, hsp, lat, ang: lat ? anguloOptimo(lat) : null, panel, inv: { ...inv, Pac }, Pac, kWp, P, prodAnual: prod, prodMes: prod / 12,
+    dim, hsp, hspH, plano, lat, ang: lat ? { anual: inclinacionOptima({ lat, hsp: hspH }).beta } : null, panel, inv: { ...inv, Pac }, Pac, kWp, P, prodAnual: prod, prodMes: prod / 12,
     cubre: (prod / (p.kWhMes * 12)) * 100, area: cfg.total * panel.area,
     NsMin, NsMax, NpMax, cfg, invr, prot, Sdc, dc, rho, Ldc, ac,
     empalmeExcedido: p.Iempalme ? ac.I > p.Iempalme : null,

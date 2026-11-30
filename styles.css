@@ -228,3 +228,26 @@ h3.grupo{font-size:15px;margin:16px 2px 8px;color:var(--pri)}h3.grupo small{colo
 .mc-lbl{flex:1 1 180px;font-size:14px}.mc-ctl{display:flex;gap:6px;flex:1 1 200px}
 .mc-ctl select,[data-traer]{font-size:14px;padding:8px 10px}.mc-ctl [data-cant]{flex:0 0 104px}
 [data-traer]{margin:4px 0 6px}
+
+/* Paneles e inversores de la lista: guardar o quitar modelos propios */
+.modelo-acc{margin:-4px 0 14px;padding:10px;border:1px dashed var(--line);border-radius:10px;font-size:13.5px;color:var(--mute)}
+.modelo-acc .fila{display:flex;gap:6px;margin-top:6px}.modelo-acc input{flex:1;font-size:15px;padding:8px 10px}
+.modelo-acc button{font:inherit;font-size:14px;font-weight:600;padding:8px 12px;border-radius:10px;border:0;background:var(--pri);color:#fff;cursor:pointer;white-space:nowrap}
+.modelo-acc button.ghost{background:transparent;border:1px solid var(--line);color:var(--bad);width:100%}
+.modelo-msg{display:block;color:var(--bad);margin-top:4px}.modelo-msg:empty{display:none}
+/* Caída DC: sección sugerida */
+.sugerencia{margin:12px 0;padding:10px 12px;border-left:4px solid var(--acc);background:var(--bg);border-radius:0 10px 10px 0;font-size:14.5px}
+.sugerencia p{margin:0 0 6px}.sugerencia .kv{font-size:13.5px;margin-top:6px}.kv tr.sel td{font-weight:700}
+/* Ángulo: barras de pérdida, caso del techo y recomendaciones */
+.result h3.sub{margin:16px 0 6px;font-size:15px}
+.barras{margin:4px 0 8px}
+.barra{display:grid;grid-template-columns:104px 1fr 62px;gap:8px;align-items:center;font-size:13.5px;padding:3px 4px;border-radius:6px}
+.barra.sel{background:var(--bg);font-weight:700}
+.barra .pista{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.barra .pista i{display:block;height:100%;border-radius:6px}
+.barra .val{text-align:right;font-variant-numeric:tabular-nums}
+.b-ok{background:var(--ok)}.b-med{background:var(--acc)}.b-mal{background:var(--bad)}
+.caso-techo{display:flex;flex-direction:column;gap:2px;margin:0 0 10px;padding:10px 12px;border-radius:10px;border-left:5px solid var(--ok);background:var(--bg);font-size:14.5px}
+.caso-techo.b-ok,.caso-techo.b-med,.caso-techo.b-mal{background:var(--bg)}.caso-techo.b-med{border-left-color:var(--acc)}.caso-techo.b-mal{border-left-color:var(--bad)}
+details.metodo{margin:10px 0;font-size:14px}details.metodo p{margin:6px 0}
+.recom{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}.recom h3{margin:0 0 4px;font-size:15px}
+.sugerencia .badge{white-space:nowrap}

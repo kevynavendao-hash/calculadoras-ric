@@ -13,6 +13,7 @@ import { vistaHistorial, guardarEnHistorial, detalleDatos } from './historial.js
 import { rutaClientes } from './cotizaciones.js';
 import { vistaFV } from './fv-ui.js';
 import { vistaRespaldo } from './respaldo.js';
+import * as MF from './modelos-fv.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -27,6 +28,15 @@ const secLabel = (s) => `${fmt(s)} mm²${D.AWG[s] ? ` (${D.AWG[s]} ${s > 120 ? '
 // Con calibres AWG se muestra primero el calibre: "12 AWG (3,31 mm²)"
 const secLabelC = (s, calibre) => (calibre === 'awg' && D.AWG[s] ? `${D.AWG[s]} ${s > 120 ? 'kcmil' : 'AWG'} (${fmt(s)} mm²)` : secLabel(s));
 const calibreField = { id: 'calibre', label: 'Calibres', type: 'seg', options: [['mm2', 'mm² (IEC)'], ['awg', 'AWG / kcmil']], def: 'mm2' };
+// Modelos de panel e inversor: un select que llena los datos de la ficha y una fila para guardar los propios
+const escH = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const modeloField = (tipo, extra = {}) => ({
+  id: tipo === 'panel' ? 'modeloPanel' : 'modeloInv', label: tipo === 'panel' ? 'Panel' : 'Inversor', type: 'select', modelo: tipo, def: '',
+  options: () => MF.opcionesModelo(state, tipo),
+  hint: `Elige un modelo para llenar los datos de su ficha, o escríbelos a mano. Son valores referenciales: revisa la ficha del ${tipo === 'panel' ? 'panel' : 'inversor'} que compras.`,
+  ...extra,
+});
+const guardarField = (de) => ({ id: `guardar-${de}`, type: 'guardarModelo', de });
 const opcionesCalibre = (v) => C.listaCalibres(v.calibre).map((x) => [String(x), secLabelC(x, v.calibre)]);
 // Si cambia la lista de calibres, deja la sección elegida en la más cercana hacia arriba
 const ajustarSeccion = (raw, lista) => {
@@ -43,6 +53,28 @@ const listaCaida = (v) => (v.material === 'al' ? C.SECCIONES_AL : v.material ===
 const labelCaida = (x, v) => (v.material === 'al' ? `${fmt(x)} mm² Al` : v.material === 'pre' ? C.PREENSAMBLADO.find(([y]) => y === x)?.[1] ?? `${fmt(x)} mm²` : secLabelC(x, v.calibre));
 const ok = (b, si = 'Cumple', no = 'No cumple') => `<span class="badge ${b ? 'ok' : 'bad'}">${b ? si : no}</span>`;
 const ref = (t) => `<p class="ref">📘 ${t}</p>`;
+
+// Caída DC: sección mínima que cumple la caída (< 1,5 %) y la corriente, con la caída de las secciones vecinas
+function sugerenciaSeccionDC(v, r) {
+  const S = Number(v.S);
+  const nec = r.nec;
+  if (!nec.S) return `<p class="warn">Ninguna sección hasta 120 mm² deja la caída bajo ${fmt(FV.CAIDA_DC_MAX, 1)} %: acorta el tramo, pon más módulos en serie o lleva el inversor más cerca.</p>`;
+  const lista = FV.SECCIONES_FV;
+  const i = lista.indexOf(Math.max(nec.S, S));
+  const filas = lista.slice(Math.max(0, i - 3), Math.min(lista.length, i + 2)).map((s) => {
+    const c = FV.caidaDC({ L: v.L, I: r.I, V: r.V, S: s, rho: Number(v.rho) || 0.0206 });
+    const Iz = FV.AMPACIDAD_FV[s];
+    const bien = c.pct < FV.CAIDA_DC_MAX && Iz >= r.Idis;
+    return `<tr class="${s === S ? 'sel' : ''}"><td>${fmt(s)} mm²${s === nec.S ? ' · <b>mínima</b>' : ''}${s === S ? ' · elegida' : ''}</td><td>${fmt(c.pct)} % · ${Iz} A ${ok(bien, 'Sí', 'No')}</td></tr>`;
+  }).join('');
+  const limita = nec.porCorriente > nec.porCaida ? 'la corriente (1,25 · corriente máxima)' : nec.Smin > 2.5 ? `la caída (${fmt(nec.Smin, 2)} mm² calculados)` : 'el mínimo de 2,5 mm²';
+  const txt = S === nec.S ? 'Es la que elegiste.'
+    : S < nec.S ? `Con ${fmt(S)} mm² no cumple.`
+    : `Con ${fmt(S)} mm² cumples con holgura y pierdes menos energía; ${fmt(nec.S)} mm² también cumple.`;
+  return `<div class="sugerencia"><p><b>Sección mínima: ${fmt(nec.S)} mm²</b>, la fija ${limita}. ${txt}</p>
+    ${S !== nec.S ? `<div class="actions"><button type="button" class="ghost" data-usar-seccion="${nec.S}">Usar ${fmt(nec.S)} mm²</button></div>` : ''}
+    <table class="kv"><tr><td><b>Sección</b></td><td><b>Caída · capacidad · cumple</b></td></tr>${filas}</table></div>`;
+}
 
 // ---------- Definición de campos ----------
 const TEMPS_MIN = [15, 10, 5, 2, 0, -2, -5, -8, -10, -12, -15, -20, -25].map((x) => [String(x), `${String(x).replace('-', '−')} °C`]);
@@ -443,10 +475,11 @@ const CALCS = [
       { id: 'kWhMes', label: 'Consumo mensual promedio (kWh)', hint: 'Promedio de las boletas de los últimos 12 meses.' },
       { id: 'ciudad', label: 'Ciudad', type: 'select', options: FV.CIUDADES.map((c) => [c[0], `${c[0]} · ${fmt(c[2], 1)} HSP`]), def: 'Santiago' },
       { id: 'hsp', label: 'Horas sol pico (kWh/m²·día), opcional', hint: 'Vacío usa el valor referencial de la ciudad (plano horizontal). Para el proyecto usa el del Explorador Solar del Ministerio de Energía.' },
-      { id: 'Wp', label: 'Potencia de cada panel (Wp)', def: '550' },
+      modeloField('panel', { mapa: { area: 'areaPanel' } }),
+      { id: 'Wp', label: 'Potencia de cada panel (Wp)', def: '550', de: 'modeloPanel' },
       { id: 'pr', label: 'Rendimiento global PR (%)', hint: 'Pérdidas por temperatura, cables, inversor y suciedad. Entre 75 y 85 % es lo habitual.', def: '80' },
       { id: 'cobertura', label: 'Parte del consumo a cubrir (%)', def: '100' },
-      { id: 'areaPanel', label: 'Área de un panel (m²)', hint: 'Un panel de 550 W mide cerca de 2,28 × 1,13 m.', def: '2,6' },
+      { id: 'areaPanel', label: 'Área de un panel (m²)', hint: 'Un panel de 550 W mide cerca de 2,28 × 1,13 m.', def: '2,6', de: 'modeloPanel' },
     ],
     ejemplo: { kWhMes: '350', ciudad: 'Santiago', Wp: '550', pr: '80', cobertura: '100', areaPanel: '2,6' },
     ejemploTxt: 'Casa en Santiago que gasta 350 kWh al mes, con paneles de 550 W.',
@@ -470,34 +503,105 @@ const CALCS = [
     },
   },
   {
-    id: 'fv-angulo', grupo: 'fv', icon: '📐', titulo: 'Ángulo de los paneles', sub: 'Inclinación según latitud',
+    id: 'fv-angulo', grupo: 'fv', icon: '📐', titulo: 'Ángulo de los paneles', sub: 'Inclinación, orientación y pérdidas',
     fields: [
-      { id: 'ciudad', label: 'Ciudad', type: 'select', options: [...FV.CIUDADES.map((c) => [c[0], `${c[0]} · ${fmt(c[1], 1)}° S`]), ['otra', 'Otra (ingresar latitud)']], def: 'Santiago' },
-      { id: 'lat', label: 'Latitud (° sur)', hint: 'Por ejemplo 33,45 para Santiago. Está en Google Maps al tocar el lugar.', show: (v) => v.ciudad === 'otra' },
+      { id: 'ciudad', label: 'Lugar', type: 'select', options: [...FV.CIUDADES.map((c) => [c[0], `${c[0]} · ${fmt(c[1], 1)}° S`]), ['otra', '📍 Otro lugar: escribir la latitud']], def: 'Santiago' },
+      { id: 'lat', label: 'Latitud del lugar (° sur)', hint: 'En Google Maps mantén presionado el lugar: el primer número es la latitud. Si sale −33,45, escribe 33,45.', show: (v) => v.ciudad === 'otra' },
+      { id: 'hsp', label: 'Horas sol pico del lugar (kWh/m²·día), opcional', hint: 'Del Explorador Solar del Ministerio de Energía. Si lo dejas vacío uso el de la ciudad de la lista con la latitud más parecida.', show: (v) => v.ciudad === 'otra' },
+      { id: 'unidad', label: 'Pendiente del techo en', type: 'seg', options: [['g', 'Grados'], ['p', 'Porcentaje']], def: 'g' },
+      { id: 'incl', label: 'Pendiente del techo, opcional', hint: 'Para ver cuánto se pierde con los paneles apoyados en el techo. En porcentaje: lo que sube el techo por cada metro, por ejemplo 30 cm por metro es 30 %.' },
+      { id: 'orient', label: 'Hacia dónde mira el techo', type: 'select', options: [...FV.ORIENTACIONES.map((o) => [o[0], `${o[1]} (${o[2]}°)`]), ['otra', 'Otro ángulo: escribir el azimut']], def: 'N', hint: 'La dirección hacia donde baja el techo. Con la brújula del celular.' },
+      { id: 'az', label: 'Azimut (° desde el norte, girando hacia el este)', hint: 'Norte 0°, este 90°, sur 180°, oeste 270°. Por ejemplo, entre norte y oeste (noroeste) es 315°.', show: (v) => v.orient === 'otra' },
     ],
-    ejemplo: { ciudad: 'Concepción' }, ejemploTxt: 'Paneles en Concepción.',
+    ejemplo: { ciudad: 'Santiago', unidad: 'g', incl: '20', orient: 'NE' }, ejemploTxt: 'Techo en Santiago con 20° de pendiente que mira al noreste.',
     calc(v) {
-      const lat = v.ciudad === 'otra' ? v.lat : FV.ciudad(v.ciudad)?.[1];
+      const c = v.ciudad === 'otra' ? null : FV.ciudad(v.ciudad);
+      const lat = c ? c[1] : v.lat != null ? Math.abs(v.lat) : null;
       if (!lat) return null;
-      const r = FV.anguloOptimo(lat);
-      return `<div class="big">${fmt(r.anual, 0)}° hacia el norte</div>
-        <table class="kv"><tr><td>Latitud</td><td>${fmt(Math.abs(lat), 2)}° S</td></tr>
-        <tr><td>Óptimo para todo el año</td><td>${fmt(r.anual, 0)}°</td></tr>
-        <tr><td>Para producir más en invierno</td><td>${fmt(r.invierno, 0)}°</td></tr>
-        <tr><td>Para producir más en verano</td><td>${fmt(r.verano, 0)}°</td></tr>
-        <tr><td>Orientación</td><td>Norte geográfico (azimut 0°)</td></tr></table>
-        <p class="formula">β óptimo anual ≈ 3,7 + 0,69 · |latitud|</p>
-        <p class="note">En techos se suele usar la pendiente del techo si está cerca del óptimo: unos grados de diferencia cambian poco la generación anual. Con menos de 10° el agua lava peor los paneles y se ensucian más.</p>
-        ${ref('Fórmula de Lorenzo para el ángulo de máxima captación anual. La estructura y su fijación deben cumplir la RGR N°02/2024.')}`;
+      if (lat > 60) return '<p class="warn">Escribe una latitud de Chile continental o insular (entre 17° y 56° sur).</p>';
+      const hspTxt = c ? `${fmt(c[2], 1)} kWh/m²·día (${c[0]})` : v.hsp ? `${fmt(v.hsp, 1)} kWh/m²·día (escrita)` : null;
+      const hsp = c ? c[2] : v.hsp || FV.hspCercana(lat);
+      const beta = v.incl == null ? null : v.unidad === 'p' ? FV.gradosDesdePct(v.incl) : v.incl;
+      if (beta != null && (beta < 0 || beta > 90)) return '<p class="warn">La pendiente debe estar entre 0° y 90°.</p>';
+      const az = FV.azimutDe(v.orient, v.az);
+      const r = FV.analisisAngulo({ lat, hsp, beta, az });
+      const orientTxt = FV.nombreOrientacion(az);
+      const genera = (p) => 100 - p;
+      const cls = (p) => (p < 3 ? 'b-ok' : p < 10 ? 'b-med' : 'b-mal');
+      const barra = (et, p, sel = false) => `<div class="barra${sel ? ' sel' : ''}"><span class="et">${et}</span><span class="pista"><i class="${cls(p)}" style="width:${Math.max(2, genera(p)).toFixed(1)}%"></i></span><span class="val">${p < 0.05 ? '0 %' : `−${fmt(p, 1)} %`}</span></div>`;
+      // Tabla por inclinación (con la orientación del techo), con el óptimo y la pendiente del techo en su lugar
+      const esp = [];
+      if (az === 0) esp.push({ beta: r.optimo, p: 0, et: `${fmt(r.optimo, 0)}° óptimo`, sel: beta == null });
+      if (beta != null) esp.push({ beta, p: r.caso.perdida, et: `${fmt(beta, 0)}° tu techo`, sel: true });
+      const barrasI = [...r.porInclinacion.filter((x) => !esp.some((e) => Math.round(e.beta) === x.beta)).map((x) => ({ beta: x.beta, p: x.perdida, et: `${x.beta}°` })), ...esp]
+        .sort((x, y) => x.beta - y.beta).map((x) => barra(x.et, x.p, x.sel)).join('');
+      const nomO = { 0: 'Norte', 45: 'Noreste o noroeste', 90: 'Este u oeste', 135: 'Sureste o suroeste', 180: 'Sur' };
+      const azSim = Math.min(r.caso?.az ?? 0, 360 - (r.caso?.az ?? 0));
+      const barrasO = r.porOrientacion.map((x) => barra(nomO[x.az], x.perdida, r.caso && Math.abs(azSim - x.az) < 0.5)).join('');
+      const pOr = (a) => r.porOrientacion.find((x) => x.az === a)?.perdida;
+      const solInv = 90 - lat - 23.45; // altura del sol al mediodía del 21 de junio
+      const sep = 1 / Math.tan((solInv * Math.PI) / 180);
+      const usar = r.caso ? `${fmt(beta, 0)}° hacia el ${orientTxt.toLowerCase()}` : `${fmt(r.optimo, 0)}° hacia el norte`;
+      const casoTxt = r.caso ? `<div class="caso-techo ${cls(r.caso.perdida)}"><b>${beta != null ? `Tu techo: ${fmt(beta, 0)}°${v.unidad === 'p' ? ` (${fmt(v.incl, 0)} %)` : ''}` : `Paneles a ${fmt(r.optimo, 0)}°`} mirando al ${orientTxt.toLowerCase()}</b>
+          <span>Genera el ${fmt(genera(r.caso.perdida), 1)} % de lo que daría la mejor posición: pierde ${fmt(r.caso.perdida, 1)} %.${r.caso.perdida < 3 ? ' Es poco: conviene apoyar los paneles en el techo, sin estructura alzada.' : r.caso.perdida < 10 ? ' Es una pérdida moderada: considera un par de paneles más o una estructura que corrija el ángulo.' : ' Es una pérdida grande: evalúa otra cara del techo o una estructura alzada.'}</span></div>` : '';
+      return `<div class="big">${fmt(r.optimo, 0)}° hacia el norte</div>
+        ${casoTxt}
+        <table class="kv"><tr><td>Latitud</td><td>${fmt(lat, 2)}° S${c ? '' : ' (escrita)'}</td></tr>
+        <tr><td>Horas sol pico (plano horizontal)</td><td>${hspTxt ?? `${fmt(hsp, 1)} kWh/m²·día (de la ciudad más cercana en latitud)`}</td></tr>
+        <tr><td>Inclinación óptima para todo el año</td><td>${fmt(r.optimo, 0)}° · ${fmt(r.plano / 365, 2)} kWh/m²·día sobre el panel</td></tr>
+        <tr><td>Ganancia frente a paneles horizontales</td><td>+${fmt((r.ganancia - 1) * 100, 1)} %</td></tr>
+        <tr><td>Con la fórmula de Lorenzo (${fmt(r.lorenzo.beta, 0)}°)</td><td>pierde ${fmt(r.lorenzo.perdida, 1)} %</td></tr>
+        <tr><td>Paneles horizontales (0°)</td><td>pierde ${fmt(r.perdidaHorizontal, 1)} %</td></tr>
+        <tr><td>Para producir más en invierno (jun-ago)</td><td>${fmt(r.invierno, 0)}°</td></tr>
+        <tr><td>Para producir más en verano (dic-feb)</td><td>${fmt(Math.max(r.verano, 10), 0)}°${r.verano < 10 ? ' <small>(el cálculo da menos, pero bajo 10° se ensucian)</small>' : ''}</td></tr></table>
+        <h3 class="sub">Pérdida según la inclinación${az ? ` (mirando al ${orientTxt.toLowerCase()})` : ' (mirando al norte)'}</h3>
+        <div class="barras">${barrasI}</div>
+        <h3 class="sub">Pérdida según la orientación (a ${fmt(r.refInclinacion, 0)}°)</h3>
+        <div class="barras">${barrasO}</div>
+        <p class="note">La barra es lo que genera el panel comparado con la mejor posición fija: mirando al norte con ${fmt(r.optimo, 0)}°. El número es la pérdida de energía en el año.</p>
+        <div class="actions"><button type="button" data-usar-fv>☀️ Usar ${usar} en la instalación fotovoltaica</button></div>
+        <details class="metodo"><summary>Cómo se calcula y por qué no da lo mismo que la fórmula de Lorenzo</summary>
+          <p>Se simula un día típico de cada mes: con la latitud y las horas sol pico se calcula cuánta radiación llega, se separa en directa (del disco del sol), difusa (del cielo) y reflejada (del suelo), y se proyecta cada una sobre el panel hora a hora (modelo de cielo HDKR de Duffie y Beckman). La inclinación óptima es la que suma más energía en el año.</p>
+          <p>La fórmula de Lorenzo (β ≈ 3,7 + 0,69 · latitud) es un ajuste promedio, útil como primera idea. Este cálculo considera además cuánto cielo despejado tiene el lugar: con cielo limpio, como en la zona central y el norte, la radiación directa pesa más y conviene inclinar un poco más. Por eso en Santiago da cerca de 32° en vez de 27°, aunque la diferencia de energía entre ambos es menor a 1 %.</p>
+          <p class="formula">G panel = directa · Rb + difusa · (circunsolar + cielo) + global · albedo · (1 − cos β) / 2</p>
+        </details>
+        <div class="recom"><h3>Recomendaciones</h3><ul>
+          <li><b>Orientación:</b> al norte geográfico. ${pOr(45) != null ? `Aquí, mirar al noreste o noroeste pierde ${fmt(pOr(45), 1)} % y al este u oeste ${fmt(pOr(90), 1)} %; hacia el sur pierde ${fmt(pOr(180), 0)} % y no conviene.` : ''} La brújula marca el norte magnético: revisa la diferencia (declinación) del lugar.</li>
+          <li><b>Inclinación:</b> unos grados más o menos cambian poco la energía del año, así que en techos inclinados se suele usar la pendiente del techo. Evita menos de 10°: la lluvia limpia peor los paneles y se acumula polvo y agua.</li>
+          <li><b>Sombras:</b> la RGR N°02 pide minimizar las pérdidas por sombra. Revisa chimeneas, árboles, edificios y el borde del techo en invierno, cuando el sol está más bajo.${solInv > 5 ? ` En techo plano con filas, deja entre filas al menos ${fmt(sep, 1)} veces la altura que sube el panel (sol del mediodía del 21 de junio a ${fmt(solInv, 0)}°).` : ''}</li>
+          <li><b>Ventilación:</b> deja espacio bajo los paneles y entre ellos para que se ventilen y para la dilatación de la estructura (RGR N°02, punto 8). Un panel caliente rinde menos.</li>
+          <li><b>Distintas orientaciones:</b> la RGR N°02 no permite mezclar orientaciones en una misma unidad de generación, salvo que cada orientación vaya en una entrada MPPT distinta del inversor o con microinversores, y hay que justificarlo en los planos (bajo 10 kW) o en la memoria (10 kW o más). Por la misma razón conviene no mezclar inclinaciones en un string.</li>
+          <li><b>TE4:</b> los planos deben indicar la inclinación y la orientación de los módulos (RGR N°01/2024).</li>
+        </ul></div>
+        ${ref('Modelo de radiación de Duffie y Beckman (Klein, Erbs, Collares-Pereira y Rabl, HDKR). La RGR N°02/2024 no fija un ángulo: pide minimizar sombras, ventilar los módulos y no mezclar orientaciones en una unidad de generación. Para el proyecto usa la radiación del Explorador Solar.')}`;
+    },
+    despues(res, raw) {
+      const b = res.querySelector('[data-usar-fv]');
+      if (!b) return;
+      b.onclick = () => {
+        const v = values(CALCS.find((x) => x.id === 'fv-angulo'));
+        const c = v.ciudad === 'otra' ? null : FV.ciudad(v.ciudad);
+        const lat = c ? c[1] : Math.abs(v.lat);
+        const beta = v.incl == null ? null : v.unidad === 'p' ? FV.gradosDesdePct(v.incl) : v.incl;
+        const incl = beta ?? FV.analisisAngulo({ lat, hsp: c ? c[2] : v.hsp || FV.hspCercana(lat) }).optimo;
+        state.fvDesdeAngulo = {
+          ciudad: c ? c[0] : 'otra', lat: c ? '' : String(lat).replace('.', ','), hsp: c ? '' : v.hsp != null ? String(v.hsp).replace('.', ',') : String(FV.hspCercana(lat)).replace('.', ','),
+          incl: String(Math.round(incl * 10) / 10).replace('.', ','), orient: raw.orient || 'N', az: raw.az || '',
+        };
+        save();
+        location.hash = '#/instalacion-fv';
+      };
     },
   },
   {
     id: 'fv-caida', grupo: 'fv', icon: '〰️', titulo: 'Caída de tensión DC', sub: 'RGR N°02 · menor a 1,5 %',
     fields: [
+      modeloField('panel'),
+      { id: 'Vmp', label: 'Vmp del módulo (V)', def: '41,9', de: 'modeloPanel' },
+      { id: 'Imp', label: 'Imp del módulo (A)', hint: 'Corriente de trabajo (Impp). La caída se calcula con ella, no con la Isc.', def: '13,13', de: 'modeloPanel' },
+      { id: 'Isc', label: 'Isc del módulo (A)', hint: 'Se usa para la capacidad del cable (1,25 · 1,25 · Isc).', def: '14', de: 'modeloPanel' },
+      guardarField('modeloPanel'),
       { id: 'Ns', label: 'Módulos en serie por string', def: '10' },
-      { id: 'Vmp', label: 'Vmp del módulo (V)', def: '41,9' },
-      { id: 'Imp', label: 'Imp del módulo (A)', def: '13,13' },
-      { id: 'Isc', label: 'Isc del módulo (A)', def: '14' },
       { id: 'Np', label: 'Strings que van por este cable', hint: '1 para el cable de un string. Más si es el cable que junta varios strings.', def: '1' },
       { id: 'L', label: 'Largo del tramo (m)', hint: 'Distancia de ida, la fórmula ya considera el retorno.' },
       { id: 'S', label: 'Sección del cable solar (mm²)', type: 'select', options: FV.SECCIONES_FV.map((s) => [String(s), `${fmt(s)} mm²`]), def: '4' },
@@ -517,20 +621,27 @@ const CALCS = [
         <tr><td>El conductor debe llevar 1,25 · esa corriente</td><td>${fmt(r.Idis)} A</td></tr>
         <tr><td>Capacidad del cable (referencial)</td><td>${r.Iz ? `${r.Iz} A ${ok(r.cumpleI)}` : '–'}</td></tr>
         <tr><td>Sección mínima por caída y corriente</td><td>${r.nec.S ? `${fmt(r.nec.S)} mm²` : 'Sobre 120 mm²'}</td></tr></table>
+        ${sugerenciaSeccionDC(v, r)}
         <p class="formula">ΔV = 2 · L · I · ρ / S · % = ΔV / (Ns · Vmp)</p>
         <p class="note">Capacidad de cable solar H1Z2Z2-K unipolar al aire a 60 °C (EN 50618). Agrupado o en ducto es menor: revisa la ficha del fabricante. Del inversor al empalme, en CA, la caída debe ser menor a 3 % (usa la calculadora de caída de tensión).</p>
         ${ref('RGR N°02/2024: caída en CC menor a 1,5 %, conductores para 1,25 veces la corriente máxima del circuito, mínimo 2,5 mm² (tierra 4 mm²) y cobre estañado de 1,8 kV CC.')}`;
+    },
+    despues(res, raw, rerender) {
+      const b = res.querySelector('[data-usar-seccion]');
+      if (b) b.onclick = () => { raw.S = b.dataset.usarSeccion; raw._ej = false; rerender(); };
     },
   },
   {
     id: 'fv-prot', grupo: 'fv', icon: '🧯', titulo: 'Protecciones DC', sub: 'Fusibles y seccionador por string',
     fields: [
-      { id: 'Isc', label: 'Isc del módulo (A)', def: '14' },
-      { id: 'Voc', label: 'Voc del módulo (V)', def: '49,6' },
+      modeloField('panel'),
+      { id: 'Isc', label: 'Isc del módulo (A)', def: '14', de: 'modeloPanel' },
+      { id: 'Voc', label: 'Voc del módulo (V)', def: '49,6', de: 'modeloPanel' },
+      { id: 'Irev', label: 'Corriente inversa máxima del módulo (A)', hint: 'En la ficha aparece como "Maximum series fuse rating".', def: '25', de: 'modeloPanel' },
+      { id: 'coefVoc', label: 'Coeficiente de temperatura de Voc (−%/°C)', hint: 'En la ficha, "Temperature coefficient of Voc". Escríbelo sin el signo. Típico 0,25 a 0,30.', def: '0,28', de: 'modeloPanel' },
+      guardarField('modeloPanel'),
       { id: 'Ns', label: 'Módulos en serie por string', def: '10' },
       { id: 'Np', label: 'Strings en paralelo por entrada MPPT o caja', def: '1' },
-      { id: 'Irev', label: 'Corriente inversa máxima del módulo (A)', hint: 'En la ficha aparece como "Maximum series fuse rating".', def: '25' },
-      { id: 'coefVoc', label: 'Coeficiente de temperatura de Voc (−%/°C)', hint: 'En la ficha, "Temperature coefficient of Voc". Escríbelo sin el signo. Típico 0,25 a 0,30.', def: '0,28' },
       { id: 'Tmin', label: 'Temperatura mínima del lugar (°C)', type: 'select', options: TEMPS_MIN, def: '-5', hint: 'La mínima histórica. En el altiplano y en la Patagonia baja de −10 °C.' },
       { id: 'S', label: 'Sección del cable de cada string (mm²)', type: 'select', options: FV.SECCIONES_FV.map((s) => [String(s), `${fmt(s)} mm²`]), def: '4' },
     ],
@@ -560,25 +671,31 @@ const CALCS = [
   {
     id: 'fv-inversor', grupo: 'fv', icon: '🔌', titulo: 'Inversor', sub: 'Sobredimensionamiento, Voc y MPPT',
     fields: [
-      { id: 'Wp', label: 'Potencia del módulo (Wp)', def: '550' },
-      { id: 'Voc', label: 'Voc del módulo (V)', def: '49,6' },
-      { id: 'Vmp', label: 'Vmp del módulo (V)', def: '41,9' },
-      { id: 'Isc', label: 'Isc del módulo (A)', def: '14' },
-      { id: 'coefVoc', label: 'Coeficiente de temperatura de Voc (−%/°C)', hint: 'Escríbelo sin el signo. Típico 0,25 a 0,30.', def: '0,28' },
-      { id: 'coefP', label: 'Coeficiente de temperatura de Pmáx (−%/°C)', hint: 'Sin el signo. Se usa para estimar Vmp con temperatura. Típico 0,30 a 0,40.', def: '0,35' },
+      modeloField('panel'),
+      { id: 'Wp', label: 'Potencia del módulo (Wp)', def: '550', de: 'modeloPanel' },
+      { id: 'Voc', label: 'Voc del módulo (V)', def: '49,6', de: 'modeloPanel' },
+      { id: 'Vmp', label: 'Vmp del módulo (V)', def: '41,9', de: 'modeloPanel' },
+      { id: 'Isc', label: 'Isc del módulo (A)', def: '14', de: 'modeloPanel' },
+      { id: 'Imp', label: 'Impp del módulo (A)', hint: 'Corriente en el punto de máxima potencia. Sirve para ver si el inversor recorta la corriente de cada MPPT.', def: '13,13', de: 'modeloPanel' },
+      { id: 'coefVoc', label: 'Coeficiente de temperatura de Voc (−%/°C)', hint: 'Escríbelo sin el signo. Típico 0,25 a 0,30.', def: '0,28', de: 'modeloPanel' },
+      { id: 'coefP', label: 'Coeficiente de temperatura de Pmáx (−%/°C)', hint: 'Sin el signo. Se usa para estimar Vmp con temperatura. Típico 0,30 a 0,40.', def: '0,35', de: 'modeloPanel' },
+      guardarField('modeloPanel'),
       { id: 'Tmin', label: 'Temperatura mínima del lugar (°C)', type: 'select', options: TEMPS_MIN, def: '-5' },
       { id: 'Tcel', label: 'Temperatura máxima de celda (°C)', type: 'select', options: [60, 65, 70, 75, 80].map((t) => [String(t), `${t} °C`]), def: '70', hint: 'En verano la celda llega a 65-75 °C.' },
       { id: 'Ns', label: 'Módulos en serie por string' },
       { id: 'Np', label: 'Strings por entrada MPPT', def: '1' },
       { id: 'nMppt', label: 'Entradas MPPT usadas', def: '1' },
-      { id: 'Pac', label: 'Potencia nominal del inversor (kW CA)' },
-      { id: 'Vmax', label: 'Tensión máxima de entrada CC (V)', def: '600' },
-      { id: 'mpptMin', label: 'Rango MPPT mínimo (V)' },
-      { id: 'mpptMax', label: 'Rango MPPT máximo (V)' },
-      { id: 'ImaxMppt', label: 'Corriente máxima por entrada MPPT (A)', hint: 'En la ficha del inversor. Algunos indican también la corriente de cortocircuito máxima.' },
+      modeloField('inversor'),
+      { id: 'Pac', label: 'Potencia nominal del inversor (kW CA)', de: 'modeloInv' },
+      { id: 'Vmax', label: 'Tensión máxima de entrada CC (V)', def: '600', de: 'modeloInv' },
+      { id: 'mpptMin', label: 'Rango MPPT mínimo (V)', de: 'modeloInv' },
+      { id: 'mpptMax', label: 'Rango MPPT máximo (V)', de: 'modeloInv' },
+      { id: 'ImaxMppt', label: 'Corriente máxima de entrada por MPPT (A)', hint: 'En la ficha, "Max. input current per MPPT".', de: 'modeloInv' },
+      { id: 'IscMppt', label: 'Corriente de cortocircuito máxima por MPPT (A), opcional', hint: 'En la ficha, "Max. short-circuit current". Si la dejas vacía, la Isc se compara con la corriente máxima de entrada.', de: 'modeloInv' },
+      guardarField('modeloInv'),
     ],
-    ejemplo: { Wp: '550', Voc: '49,6', Vmp: '41,9', Isc: '14', coefVoc: '0,27', coefP: '0,35', Tmin: '-5', Tcel: '70', Ns: '6', Np: '1', nMppt: '2', Pac: '6', Vmax: '600', mpptMin: '90', mpptMax: '560', ImaxMppt: '16' },
-    ejemploTxt: '12 paneles de 550 W en dos strings de 6, inversor de 6 kW con dos MPPT.',
+    ejemplo: { modeloPanel: 'ja-jam72s30-550', Wp: '550', Voc: '49,9', Vmp: '41,96', Isc: '14', Imp: '13,11', coefVoc: '0,275', coefP: '0,35', Tmin: '-5', Tcel: '70', Ns: '6', Np: '1', nMppt: '2', modeloInv: 'hw-6ktl-l1', Pac: '6', Vmax: '600', mpptMin: '90', mpptMax: '530', ImaxMppt: '13,5', IscMppt: '20' },
+    ejemploTxt: '12 paneles JA Solar de 550 W en dos strings de 6, con un inversor Huawei de 6 kW de dos MPPT.',
     calc(v) {
       if (!v.Wp || !v.Voc || !v.Vmp || !v.Isc || !v.Ns || !v.Pac || !v.Vmax || !v.mpptMin || !v.mpptMax) return null;
       const r = FV.verificarInversor({ ...v, coefVoc: -Math.abs(v.coefVoc ?? 0.28), coefP: -Math.abs(v.coefP ?? 0.35), Tmin: v.Tmin ?? -5, Tcel: v.Tcel ?? 70, Np: v.Np || 1, nMppt: v.nMppt || 1 });
@@ -589,8 +706,10 @@ const CALCS = [
         <tr><td>Voc en frío (${fmt(v.Tmin ?? -5)} °C) ≤ ${fmt(v.Vmax)} V</td><td>${fmt(r.VocFrio, 0)} V ${ok(r.ok.vmax)}</td></tr>
         <tr><td>Vmp en calor (${fmt(v.Tcel ?? 70)} °C) ≥ ${fmt(v.mpptMin)} V</td><td>${fmt(r.VmpCalor, 0)} V ${ok(r.ok.mpptMin)}</td></tr>
         <tr><td>Vmp en frío ≤ ${fmt(v.mpptMax)} V</td><td>${fmt(r.VmpFrio, 0)} V ${ok(r.ok.mpptMax)}</td></tr>
-        ${r.ok.corriente == null ? '' : `<tr><td>Corriente por MPPT ≤ ${fmt(v.ImaxMppt)} A</td><td>${fmt(r.Ient, 1)} A ${ok(r.ok.corriente)}</td></tr>`}
+        ${r.ok.operacion == null ? '' : `<tr><td>Corriente de trabajo por MPPT (${fmt(v.Np || 1, 0)} × Impp) ≤ ${fmt(v.ImaxMppt)} A</td><td>${fmt(r.Iop, 2)} A ${ok(r.ok.operacion, 'Bien', 'Recorta')}</td></tr>`}
+        ${r.ok.corriente == null ? '' : `<tr><td>Cortocircuito por MPPT (${fmt(v.Np || 1, 0)} × Isc) ≤ ${fmt(v.IscMppt || v.ImaxMppt)} A${v.IscMppt ? '' : ' <small>(corriente máx., falta la Isc máx.)</small>'}</td><td>${fmt(r.Ient, 2)} A ${ok(r.ok.corriente)}</td></tr>`}
         <tr><td>Módulos en serie posibles</td><td>${r.NsMin <= r.NsMax ? `de ${r.NsMin} a ${r.NsMax}` : 'Ninguno: cambia de inversor'}</td></tr></table>
+        ${r.ok.operacion === false ? `<p class="warn-s">La corriente de trabajo de cada MPPT (${fmt(r.Iop, 2)} A) pasa la máxima del inversor (${fmt(v.ImaxMppt)} A): no es peligroso, pero el inversor la limita y en las horas de más sol se pierde algo de energía. Con paneles de menor corriente, o un inversor que admita más corriente por MPPT, se evita.</p>` : ''}
         <p class="note">${rat}. Revisa también la potencia CC máxima que admite el inversor en su ficha. Desde el 1 de enero de 2026 la SEC solo acepta en el TE4 inversores con protección contra arco eléctrico (AFCI, IEC 63027 o UL 1699B), o un AFCI externo como proyecto especial.</p>
         <p class="formula">V(T) = V · (1 + coef · (T − 25) / 100)</p>
         ${ref('RGR N°02/2024: tensión de los equipos igual o superior a la tensión máxima del sistema fotovoltaico, y AFCI en inversores.')}`;
@@ -751,8 +870,16 @@ async function avisoVersion() {
   el.firstChild.onclick = () => abrirExterno(APK_URL);
 }
 
-function fieldHTML(f, v) {
+function fieldHTML(f, v, calc) {
   if (f.show && !f.show(v)) return '';
+  if (f.type === 'guardarModelo') {
+    const sel = calc?.fields.find((x) => x.id === f.de);
+    const id = v[f.de] || '';
+    const que = sel?.modelo === 'panel' ? 'panel' : 'inversor';
+    if (id.startsWith('u:')) return `<div class="modelo-acc"><button type="button" class="ghost" data-borrar-modelo="${f.de}">🗑 Quitar «${escH(MF.nombreModelo(state, sel.modelo, id))}» de mi lista</button></div>`;
+    if (id) return '';
+    return `<div class="modelo-acc"><span>¿Usas seguido este ${que}? Guárdalo en tu lista:</span><div class="fila"><input data-nombre-modelo="${f.de}" placeholder="Nombre, ej: ${que === 'panel' ? 'Panel X 550 W' : 'Inversor X 5 kW'}" aria-label="Nombre del ${que}"><button type="button" data-guardar-modelo="${f.de}">💾 Guardar</button></div><small class="modelo-msg"></small></div>`;
+  }
   const val = v[f.id] ?? '';
   const options = typeof f.options === 'function' ? f.options(v) : f.options;
   let input;
@@ -797,22 +924,54 @@ function view(calc) {
   const raw = state[calc.id];
   app.innerHTML = `<form class="calc" autocomplete="off">
       ${calc.nota ? `<p class="note">${calc.nota}</p>` : ''}
-      ${calc.fields.map((f) => fieldHTML(f, raw)).join('')}
+      ${calc.fields.map((f) => fieldHTML(f, raw, calc)).join('')}
       <div class="actions"><button type="button" id="ej">Cargar ejemplo</button><button type="button" id="clr" class="ghost">Limpiar</button></div>
     </form>
     <section id="res" class="result"></section>
     <div class="actions"><button type="button" id="hguardar" class="ghost" hidden>🕘 Guardar en historial</button></div>`;
   const form = $('form', app);
   form.addEventListener('input', (e) => {
-    if (e.target.tagName === 'SELECT') return;
-    raw[e.target.name] = e.target.value;
+    if (e.target.tagName === 'SELECT' || !e.target.name) return;
+    const name = e.target.name;
+    raw[name] = e.target.value;
     raw._ej = false;
+    // Si se cambia un dato que vino de un modelo, ya no es ese modelo: pasa a "escribir a mano"
+    const f = calc.fields.find((x) => x.id === name);
+    if (f?.de && raw[f.de]) {
+      raw[f.de] = '';
+      const pos = e.target.selectionStart;
+      rerender(calc);
+      const el = $(`[name="${name}"]`, app);
+      if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { /* no aplica */ } }
+      return;
+    }
     compute(calc);
   });
-  form.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT') { raw[e.target.name] = e.target.value; raw._ej = false; rerender(calc); } });
+  form.addEventListener('change', (e) => {
+    if (e.target.tagName !== 'SELECT') return;
+    const name = e.target.name;
+    raw[name] = e.target.value; raw._ej = false;
+    const f = calc.fields.find((x) => x.id === name);
+    if (f?.modelo && e.target.value) MF.aplicarModelo(state, f.modelo, e.target.value, raw, { campos: calc.fields.map((x) => x.id), mapa: f.mapa });
+    rerender(calc);
+  });
   form.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-id]');
-    if (b) { raw[b.dataset.id] = b.dataset.val; raw._ej = false; rerender(calc); }
+    if (b) { raw[b.dataset.id] = b.dataset.val; raw._ej = false; rerender(calc); return; }
+    const g = e.target.closest('button[data-guardar-modelo]');
+    if (g) {
+      const f = calc.fields.find((x) => x.id === g.dataset.guardarModelo);
+      const nombre = $(`[data-nombre-modelo="${f.id}"]`, form)?.value;
+      const r = MF.guardarModelo(state, f.modelo, nombre, raw, { mapa: f.mapa });
+      if (r.error) { const m = g.closest('.modelo-acc').querySelector('.modelo-msg'); if (m) m.textContent = r.error; return; }
+      raw[f.id] = r.id; save(); rerender(calc); return;
+    }
+    const d = e.target.closest('button[data-borrar-modelo]');
+    if (d) {
+      if (d.dataset.conf !== '1') { d.dataset.conf = '1'; d.textContent = 'Toca otra vez para quitarlo de tu lista'; return; }
+      const f = calc.fields.find((x) => x.id === d.dataset.borrarModelo);
+      MF.borrarModelo(state, f.modelo, raw[f.id]); raw[f.id] = ''; save(); rerender(calc);
+    }
   });
   $('#ej').onclick = () => { state[calc.id] = { ...Object.fromEntries(calc.fields.filter((f) => f.def != null).map((f) => [f.id, f.def])), ...calc.ejemplo, _ej: true }; view(calc); $('#res').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   $('#clr').onclick = () => { delete state[calc.id]; view(calc); };
@@ -839,6 +998,7 @@ function compute(calc) {
   const ej = state[calc.id]._ej ? `<p class="example">💡 Ejemplo: ${calc.ejemploTxt}</p>` : '';
   save();
   res.innerHTML = html ? `${ej}${html}<p class="aviso-ref">⚠️ Resultado referencial: compruébalo siempre antes de usarlo.</p>` : '<p class="placeholder">Completa los datos para ver el resultado.</p>';
+  if (html) try { calc.despues?.(res, state[calc.id], () => rerender(calc)); } catch (err) { console.error(err); }
   const hb = $('#hguardar');
   if (hb) hb.hidden = !html || !$('#res .big');
 }

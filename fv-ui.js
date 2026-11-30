@@ -2,6 +2,7 @@
 // instrucciones técnicas RGR N°01/2024 (trámite TE4) y RGR N°02/2024 (diseño y ejecución) de la SEC.
 import * as FV from './fv.js';
 import { crearCotizacionCon } from './cotizaciones.js';
+import * as MF from './modelos-fv.js';
 
 const fmt = (x, d = 2) => (x == null || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d }));
 const num = (v) => {
@@ -19,10 +20,13 @@ const ref = (t) => `<p class="ref">📘 ${t}</p>`;
 const PANEL_TXT = Object.fromEntries(Object.entries(FV.PANEL_DEFECTO).map(([k, v]) => [k, coma(v)]));
 const invTxt = (tri) => Object.fromEntries(Object.entries(tri ? FV.INVERSOR_DEFECTO_TRI : FV.INVERSOR_DEFECTO).map(([k, v]) => [k, coma(v)]));
 const CAMPOS_INV = ['Vmax', 'mpptMin', 'mpptMax', 'ImaxMppt', 'nMppt'];
+// Campos que llena cada modelo de la lista (al editarlos a mano, el modelo vuelve a "escribir a mano")
+const DE_MODELO = { panel: FV.CAMPOS_PANEL, inversor: FV.CAMPOS_INVERSOR };
+const CLAVE_MODELO = { panel: 'modeloPanel', inversor: 'modeloInv' };
 
 const VACIO = (sistema = 'mono') => ({
-  kWhMes: '', ciudad: 'Santiago', hsp: '', lat: '', cobertura: '100', pr: '80', sistema, Iempalme: '',
-  ...PANEL_TXT, Pac: '', Iac: '', ...invTxt(sistema === 'tri'), inyeccionDC: false,
+  kWhMes: '', ciudad: 'Santiago', hsp: '', lat: '', incl: '', orient: 'N', az: '', cobertura: '100', pr: '80', sistema, Iempalme: '',
+  modeloPanel: '', ...PANEL_TXT, modeloInv: '', Pac: '', Iac: '', IscMppt: '', ...invTxt(sistema === 'tri'), inyeccionDC: false,
   Tmin: '-5', Tcel: '70', Ldc: '20', Lac: '15', metodoAC: 'B1',
 });
 
@@ -43,10 +47,11 @@ const METODOS_AC = [['B1', 'Tubería adosada a muro o bandeja'], ['A1', 'Tuberí
 // Parámetros numéricos para FV.fvInstalacion
 export function paramsFV(s) {
   return {
-    kWhMes: num(s.kWhMes), ciudad: s.ciudad === 'otra' ? null : s.ciudad, hsp: s.ciudad === 'otra' ? num(s.hsp) : null, lat: s.ciudad === 'otra' ? num(s.lat) : null,
+    kWhMes: num(s.kWhMes), ciudad: s.ciudad === 'otra' ? null : s.ciudad, hsp: s.ciudad === 'otra' ? num(s.hsp) : null, lat: s.ciudad === 'otra' && num(s.lat) != null ? Math.abs(num(s.lat)) : null,
+    incl: num(s.incl), az: FV.azimutDe(s.orient || 'N', num(s.az)),
     cobertura: num(s.cobertura) ?? 100, pr: num(s.pr) ?? 80, sistema: s.sistema, Iempalme: num(s.Iempalme),
     panel: { Wp: num(s.Wp), Voc: num(s.Voc), Vmp: num(s.Vmp), Isc: num(s.Isc), Imp: num(s.Imp), coefVoc: num(s.coefVoc), coefP: num(s.coefP), Irev: num(s.Irev), area: num(s.area) },
-    inversor: { Pac: num(s.Pac), Iac: num(s.Iac), Vmax: num(s.Vmax), mpptMin: num(s.mpptMin), mpptMax: num(s.mpptMax), ImaxMppt: num(s.ImaxMppt), nMppt: num(s.nMppt) },
+    inversor: { Pac: num(s.Pac), Iac: num(s.Iac), Vmax: num(s.Vmax), mpptMin: num(s.mpptMin), mpptMax: num(s.mpptMax), ImaxMppt: num(s.ImaxMppt), IscMppt: num(s.IscMppt), nMppt: num(s.nMppt) },
     inyeccionDC: !!s.inyeccionDC, Tmin: num(s.Tmin) ?? -5, Tcel: num(s.Tcel) ?? 70, Ldc: num(s.Ldc), Lac: num(s.Lac), metodoAC: s.metodoAC || 'B1',
   };
 }
@@ -60,11 +65,29 @@ export function vistaFV(app, state, save, setTitle) {
   state.fv ??= VACIO(state.instalacion?.sistema === 'tri' ? 'tri' : 'mono');
   const s = state.fv;
   setTitle('Instalación fotovoltaica');
+  // Inclinación y orientación que vienen de la calculadora de ángulo
+  let desdeAngulo = false;
+  if (state.fvDesdeAngulo) {
+    const d = state.fvDesdeAngulo;
+    Object.assign(s, { ciudad: d.ciudad, incl: d.incl, orient: d.orient || 'N', az: d.az || '' }, d.ciudad === 'otra' ? { lat: d.lat, hsp: d.hsp } : {});
+    s._ej = null; delete state.fvDesdeAngulo; save(); desdeAngulo = true;
+  }
+  const modeloSelect = (tipo, label) => {
+    const k = CLAVE_MODELO[tipo];
+    const id = s[k] || '';
+    const ops = MF.opcionesModelo(state, tipo, tipo === 'inversor' ? s.sistema : null);
+    const accion = id.startsWith('u:')
+      ? `<div class="modelo-acc"><button type="button" class="ghost" data-borrar-modelo="${tipo}">🗑 Quitar «${esc(MF.nombreModelo(state, tipo, id))}» de mi lista</button></div>`
+      : id ? '' : `<div class="modelo-acc"><span>¿Usas seguido este ${tipo}? Guárdalo en tu lista:</span><div class="fila"><input data-nombre-modelo="${tipo}" placeholder="Nombre, ej: ${tipo === 'panel' ? 'Panel X 550 W' : 'Inversor X 5 kW'}" aria-label="Nombre del ${tipo}"><button type="button" data-guardar-modelo="${tipo}">💾 Guardar</button></div><small class="modelo-msg"></small></div>`;
+    return { sel: `<label class="field"><span>${label}</span><select data-modelo="${tipo}">${ops.map(([v, l]) => `<option value="${esc(v)}" ${id === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><small>Elige uno de la lista para llenar los datos de su ficha, o escríbelos a mano.</small></label>`, accion };
+  };
 
   const campo = (k, label, extra = {}) => `<label class="field"><span>${label}</span><input data-g="${k}" inputmode="decimal" value="${esc(s[k])}"${extra.ph ? ` placeholder="${esc(extra.ph)}"` : ''}>${extra.hint ? `<small>${extra.hint}</small>` : ''}</label>`;
   const select = (k, label, opciones, hint) => `<label class="field"><span>${label}</span><select data-g="${k}">${opciones.map(([v, l]) => `<option value="${esc(v)}" ${String(s[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${hint ? `<small>${hint}</small>` : ''}</label>`;
 
   const render = () => {
+    const mp = modeloSelect('panel', 'Modelo de panel');
+    const mi = modeloSelect('inversor', `Modelo de inversor ${s.sistema === 'tri' ? 'trifásico' : 'monofásico'}`);
     const pac = num(s.kWhMes) && FV.inversorSugerido(FV.dimensionarPaneles({ kWhMes: num(s.kWhMes) || 0, hsp: FV.ciudad(s.ciudad)?.[2] || num(s.hsp) || 4.5, Wp: num(s.Wp) || 550, pr: (num(s.pr) || 80) / 100, cobertura: num(s.cobertura) || 100 }).kWp);
     app.innerHTML = `${pestanasInstalacion('fv')}
       <p class="intro">Sistema fotovoltaico conectado a la red para autoconsumo (net billing). Con el consumo y el lugar dimensiono los paneles, armo los strings para el inversor y te doy los conductores y protecciones de CC y CA según la RGR N°02/2024, y lo que pide la SEC para el TE4.</p>
@@ -77,13 +100,21 @@ export function vistaFV(app, state, save, setTitle) {
         </div>
         ${select('ciudad', 'Ciudad', [...FV.CIUDADES.map((c) => [c[0], `${c[0]} (${fmt(c[2], 1)} HSP)`]), ['otra', 'Otra: escribo HSP y latitud']], 'HSP: horas sol pico, la radiación diaria promedio del año. Para un proyecto usa el Explorador Solar del Ministerio de Energía.')}
         ${s.ciudad === 'otra' ? `<div class="g2">${campo('hsp', 'Horas sol pico (kWh/m² día)')}${campo('lat', 'Latitud sur (°)')}</div>` : ''}
+        ${desdeAngulo ? '<p class="example">📐 Inclinación y orientación traídas de la calculadora de ángulo.</p>' : ''}
+        <div class="g2">
+          ${campo('incl', 'Inclinación de los paneles (°)', { ph: 'opcional', hint: 'Con ella y la orientación uso la radiación sobre los paneles. Vacío usa la del plano horizontal.' })}
+          ${select('orient', 'Hacia dónde miran', [...FV.ORIENTACIONES.map((o) => [o[0], o[1]]), ['otra', 'Otro azimut']])}
+        </div>
+        ${s.orient === 'otra' ? campo('az', 'Azimut (° desde el norte, hacia el este)', { hint: 'Norte 0°, este 90°, sur 180°, oeste 270°.' }) : ''}
+        <p class="note"><a href="#/fv-angulo">📐 Calcular el ángulo y ver cuánto se pierde según el techo</a></p>
         <label class="field"><span>Empalme</span><div class="seg">${[['mono', 'Monofásico 220 V'], ['tri', 'Trifásico 380 V']].map(([k, l]) => `<button type="button" data-seg="sistema" data-val="${k}" class="${s.sistema === k ? 'on' : ''}">${l}</button>`).join('')}</div></label>
         <div class="g2">
           ${campo('Iempalme', 'Capacidad del empalme (A)', { ph: 'opcional' })}
           ${campo('pr', 'Rendimiento del sistema PR (%)', { hint: 'Pérdidas por temperatura, cables, inversor y suciedad. Típico 75 a 85 %.' })}
         </div>
         <h3>2. Panel</h3>
-        <p class="note">Valores de un panel típico de 550 W. Cámbialos por los de la ficha técnica del panel que vas a usar.</p>
+        ${mp.sel}
+        ${s.modeloPanel ? '' : '<p class="note">Si no está en la lista, escribe los datos de la ficha técnica del panel. Parte con los de un panel típico de 550 W.</p>'}
         <div class="g2">
           ${campo('Wp', 'Potencia (Wp)')}${campo('area', 'Superficie del panel (m²)')}
           ${campo('Voc', 'Voc (V)')}${campo('Vmp', 'Vmp (V)')}
@@ -91,14 +122,17 @@ export function vistaFV(app, state, save, setTitle) {
           ${campo('coefVoc', 'Coef. de Voc (−%/°C)', { hint: 'Sin el signo.' })}${campo('coefP', 'Coef. de Pmáx (−%/°C)', { hint: 'Sin el signo.' })}
           ${campo('Irev', 'Corriente inversa máx. (A)', { hint: '"Maximum series fuse rating".' })}
         </div>
+        ${mp.accion}
         <h3>3. Inversor</h3>
-        <p class="note">Si dejas la potencia en blanco uso un inversor comercial de ${pac ? `${fmt(pac)} kW` : 'la potencia que corresponda'} (paneles hasta 1,25 veces el inversor). Los datos de entrada son de un inversor ${s.sistema === 'tri' ? 'trifásico' : 'monofásico'} típico: cámbialos por los de su ficha.</p>
+        ${mi.sel}
+        ${s.modeloInv ? '' : `<p class="note">Si dejas la potencia en blanco uso un inversor comercial de ${pac ? `${fmt(pac)} kW` : 'la potencia que corresponda'} (paneles hasta 1,25 veces el inversor). Los datos de entrada son de un inversor ${s.sistema === 'tri' ? 'trifásico' : 'monofásico'} típico: cámbialos por los de su ficha.</p>`}
         <div class="g2">
           ${campo('Pac', 'Potencia nominal (kW CA)', { ph: pac ? `${coma(pac)} sugerido` : '' })}${campo('Iac', 'Corriente máx. de salida (A)', { ph: 'opcional', hint: 'Si la dejas en blanco, se calcula con la potencia.' })}
           ${campo('Vmax', 'Tensión máx. de entrada CC (V)')}${campo('nMppt', 'Entradas MPPT')}
           ${campo('mpptMin', 'MPPT mínimo (V)')}${campo('mpptMax', 'MPPT máximo (V)')}
-          ${campo('ImaxMppt', 'Corriente máx. por MPPT (A)', { hint: 'La de cortocircuito por entrada, si la ficha la indica.' })}
+          ${campo('ImaxMppt', 'Corriente máx. de entrada por MPPT (A)', { hint: '"Max. input current per MPPT".' })}${campo('IscMppt', 'Isc máx. por MPPT (A)', { ph: 'opcional', hint: '"Max. short-circuit current". Vacío compara la Isc con la corriente máx. de entrada.' })}
         </div>
+        ${mi.accion}
         <label class="chk"><input type="checkbox" data-g="inyeccionDC" ${s.inyeccionDC ? 'checked' : ''}> El inversor puede inyectar más de 1 % de corriente continua a la red (la ficha no lo garantiza)</label>
         <h3>4. Temperaturas y distancias</h3>
         <div class="g2">
@@ -134,20 +168,47 @@ export function vistaFV(app, state, save, setTitle) {
     form.addEventListener('input', (e) => {
       const t = e.target;
       if (t.type === 'checkbox' || t.tagName === 'SELECT' || !t.dataset.g) return;
-      s[t.dataset.g] = t.value; s._ej = null; save();
+      s[t.dataset.g] = t.value; s._ej = null;
+      // Si cambia un dato del modelo elegido, ya no es ese modelo: queda "escrito a mano"
+      for (const tipo of ['panel', 'inversor']) {
+        const k = CLAVE_MODELO[tipo];
+        if (s[k] && DE_MODELO[tipo].includes(t.dataset.g)) { s[k] = ''; const sel = form.querySelector(`[data-modelo="${tipo}"]`); if (sel) sel.value = ''; }
+      }
+      save();
     });
     form.addEventListener('change', (e) => {
       const t = e.target;
+      if (t.dataset.modelo) {
+        const tipo = t.dataset.modelo;
+        s[CLAVE_MODELO[tipo]] = t.value;
+        if (t.value) MF.aplicarModelo(state, tipo, t.value, s);
+        s._ej = null; save(); keepScroll(render); return;
+      }
       if (!t.dataset.g) return;
       s[t.dataset.g] = t.type === 'checkbox' ? t.checked : t.value; s._ej = null; save();
       if (t.tagName === 'SELECT') keepScroll(render);
     });
     form.addEventListener('click', (e) => {
+      const g = e.target.closest('button[data-guardar-modelo]');
+      if (g) {
+        const tipo = g.dataset.guardarModelo;
+        const r = MF.guardarModelo(state, tipo, form.querySelector(`[data-nombre-modelo="${tipo}"]`)?.value, s);
+        if (r.error) { const m = g.closest('.modelo-acc').querySelector('.modelo-msg'); if (m) m.textContent = r.error; return; }
+        s[CLAVE_MODELO[tipo]] = r.id; save(); keepScroll(render); return;
+      }
+      const d = e.target.closest('button[data-borrar-modelo]');
+      if (d) {
+        if (d.dataset.confirmar !== '1') { d.dataset.confirmar = '1'; d.textContent = 'Toca otra vez para quitarlo de tu lista'; return; }
+        const tipo = d.dataset.borrarModelo;
+        MF.borrarModelo(state, tipo, s[CLAVE_MODELO[tipo]]); s[CLAVE_MODELO[tipo]] = ''; save(); keepScroll(render); return;
+      }
       const b = e.target.closest('button[data-seg]'); if (!b) return;
       const antes = s.sistema; s.sistema = b.dataset.val;
-      // Si el inversor tiene los datos típicos del otro sistema, cambia a los del nuevo
+      // Si el inversor tiene los datos típicos del otro sistema, o un modelo de la lista del otro sistema, cambia a los típicos del nuevo
       const tipicoAntes = invTxt(antes === 'tri');
-      if (antes !== s.sistema && CAMPOS_INV.every((k) => num(s[k]) === num(tipicoAntes[k]))) Object.assign(s, invTxt(s.sistema === 'tri'));
+      const modelo = MF.buscarModelo(state, 'inversor', s.modeloInv);
+      if (antes !== s.sistema && modelo?.fase && modelo.fase !== s.sistema) Object.assign(s, { modeloInv: '', Pac: '', Iac: '', IscMppt: '' }, invTxt(s.sistema === 'tri'));
+      else if (antes !== s.sistema && CAMPOS_INV.every((k) => num(s[k]) === num(tipicoAntes[k]))) Object.assign(s, invTxt(s.sistema === 'tri'));
       s._ej = null; save(); keepScroll(render);
     });
     app.querySelectorAll('[data-ej]').forEach((b) => {
@@ -183,12 +244,15 @@ function resultado(r, s) {
       <tr><td>Producción estimada</td><td>${fmt(r.prodMes, 0)} kWh al mes · ${fmt(r.prodAnual, 0)} kWh al año</td></tr>
       <tr><td>Cubre del consumo</td><td>${fmt(r.cubre, 0)} %</td></tr>
       <tr><td>Superficie de techo (solo paneles)</td><td>${fmt(r.area, 1)} m²</td></tr>
-      ${r.ang ? `<tr><td>Inclinación óptima anual</td><td>${fmt(r.ang.anual, 0)}° mirando al norte</td></tr>` : ''}
-      <tr><td>Horas sol pico usadas</td><td>${fmt(r.hsp, 1)} kWh/m² día</td></tr>
+      ${r.plano ? `<tr><td>Posición de los paneles</td><td>${fmt(r.plano.incl, 0)}° mirando al ${FV.nombreOrientacion(r.plano.az).toLowerCase()}</td></tr>
+      <tr><td>Pérdida frente a la mejor posición (${fmt(r.plano.optimo, 0)}° al norte)</td><td>${fmt(r.plano.perdida, 1)} % ${ok(r.plano.perdida < 10, r.plano.perdida < 3 ? 'Poca' : 'Moderada', 'Alta')}</td></tr>
+      <tr><td>Horas sol pico sobre los paneles</td><td>${fmt(r.hsp, 2)} kWh/m² día <small>(${fmt(r.hspH, 1)} en horizontal)</small></td></tr>`
+    : `${r.ang ? `<tr><td>Inclinación óptima anual</td><td>${fmt(r.ang.anual, 0)}° mirando al norte</td></tr>` : ''}
+      <tr><td>Horas sol pico usadas</td><td>${fmt(r.hsp, 1)} kWh/m² día <small>(plano horizontal)</small></td></tr>`}
     </table>
     ${r.empalmeExcedido ? `<p class="warn-s">La corriente del inversor (${fmt(ac.I, 1)} A) supera la capacidad del empalme (${fmt(num(s.Iempalme))} A). Hay que aumentar el empalme o usar un inversor más chico.</p>` : ''}
     ${exig.sobreLimite ? '<p class="warn-s">Sobre 300 kW no aplica la generación distribuida para autoconsumo (net billing).</p>' : ''}
-    <p class="note">La producción es una estimación con radiación promedio y PR de ${fmt(num(s.pr) ?? 80, 0)} %. Sombras, orientación distinta al norte o una inclinación lejos de la óptima la reducen.</p>
+    <p class="note">La producción es una estimación con radiación promedio y PR de ${fmt(num(s.pr) ?? 80, 0)} %. ${r.plano ? 'Ya considera la inclinación y la orientación de los paneles; las sombras la reducen.' : 'Usa la radiación horizontal: si indicas la inclinación y la orientación de los paneles, la calculo sobre su plano (con el óptimo suele dar unos 10 % más y se necesitan menos paneles). Las sombras la reducen.'}</p>
   </div>
 
   <div class="result">
@@ -208,8 +272,10 @@ function resultado(r, s) {
       <tr><td>Voc del string en frío (${String(fmt(num(s.Tmin) ?? -5)).replace('-', '−')} °C) ≤ ${fmt(inv.Vmax, 0)} V</td><td>${fmt(invr.VocFrio, 0)} V ${ok(invr.ok.vmax)}</td></tr>
       <tr><td>Vmp en calor (${fmt(num(s.Tcel) ?? 70)} °C) ≥ ${fmt(inv.mpptMin, 0)} V</td><td>${fmt(invr.VmpCalor, 0)} V ${ok(invr.ok.mpptMin)}</td></tr>
       <tr><td>Vmp en frío ≤ ${fmt(inv.mpptMax, 0)} V</td><td>${fmt(invr.VmpFrio, 0)} V ${ok(invr.ok.mpptMax)}</td></tr>
-      <tr><td>Corriente por MPPT ≤ ${fmt(inv.ImaxMppt)} A</td><td>${fmt(invr.Ient, 1)} A ${ok(invr.ok.corriente)}</td></tr>
+      ${invr.ok.operacion == null ? '' : `<tr><td>Corriente de trabajo por MPPT (${cfg.Np} × Impp) ≤ ${fmt(inv.ImaxMppt)} A</td><td>${fmt(invr.Iop, 1)} A ${ok(invr.ok.operacion, 'Bien', 'Recorta')}</td></tr>`}
+      <tr><td>Cortocircuito por MPPT (${cfg.Np} × Isc) ≤ ${fmt(inv.IscMppt || inv.ImaxMppt)} A${inv.IscMppt ? '' : ' <small>(corriente máx.)</small>'}</td><td>${fmt(invr.Ient, 1)} A ${ok(invr.ok.corriente)}</td></tr>
     </table>
+    ${invr.ok.operacion === false ? `<p class="warn-s">La corriente de trabajo de cada MPPT pasa la máxima del inversor: el inversor la limita y en las horas de más sol se pierde algo de energía.</p>` : ''}
     <p class="note">El inversor debe estar autorizado por la SEC (IEC 62109-1 y 62109-2 o UL 1741), con protección anti-isla (IEC 62116) y detección e interrupción de arco eléctrico (AFCI, IEC 63027 o UL 1699B). Desde el 1 de enero de 2026 la SEC solo acepta inversores con AFCI en el TE4.${exig.modbus ? ' Sobre 5 kW debe tener comunicación Modbus (RTU, TCP/IP o RS485) o IEC 61850.' : ''}</p>
     ${exig.afciLargo ? '<p class="warn-s">Entre el AFCI y el último módulo no puede haber más de 80 m de conductor de CC, salvo que el fabricante acredite más.</p>' : ''}
     ${ref('RGR N°02/2024, puntos 9, 10 y 12.')}
