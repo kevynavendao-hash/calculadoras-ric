@@ -6,10 +6,10 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const n1 = (x, d = 1) => Number(x).toLocaleString('es-CL', { maximumFractionDigits: d });
 const mm = (s) => `${n1(s)} mm²`;
 
-const CORTOS = { 'Iluminación': 'Ilum.', 'Enchufes': 'Ench.', 'Enchufes cocina y lavadero (exclusivo)': 'Ench. cocina' };
+const CORTOS = { 'Iluminación': 'Ilum.', 'Enchufes': 'Ench.', 'Enchufes cocina y lavadero (exclusivo)': 'Ench. cocina', 'Iluminación y enchufes': 'Ilum. y ench.', 'Iluminación y equipos': 'Ilum. y eq.', 'Equipos': 'Equipos' };
 export function nombreCorto(c) {
-  if (CORTOS[c.tipo]) return CORTOS[c.tipo];
-  const n = c.partes?.[0]?.nombre || c.tipo || 'Circuito';
+  if (!c.nombre && CORTOS[c.tipo]) return CORTOS[c.tipo];
+  const n = c.nombre || c.partes?.[0]?.nombre || c.tipo || 'Circuito';
   return n.length > 13 ? `${n.slice(0, 12)}.` : n;
 }
 
@@ -152,7 +152,7 @@ export function diagramaUnilineal(r, p = {}, opciones = {}) {
       L.push(punto(cx, ySub));
       L.push(`<line x1="${cx}" y1="${ySub}" x2="${cx}" y2="${yAut}"/>`);
       L.push(automatico(cx, yAut));
-      const polos = c.trifasico ? 3 : 1;
+      const polos = c.polos || (c.trifasico ? 3 : 1);
       L.push(txt(cx + 14, yAut + 10, `${polos}×${c.In} A`, 'font-size="8" font-weight="700"'));
       L.push(txt(cx + 14, yAut + 20, `curva ${c.curva}`, 'font-size="7.5"'));
       if (c.fase) L.push(txt(cx - 5, yAut - 3, c.fase, 'font-size="7" text-anchor="end"'));

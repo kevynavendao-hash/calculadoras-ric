@@ -110,7 +110,13 @@ const ajustar = (lista, tipo, n, w, h) => {
 };
 
 // Equipos con circuito propio (aparecen como punto en el plano)
-const equiposDedicados = (r) => (r.circuitos || []).filter((c) => c.tipo === 'Equipo dedicado').map((c) => c.partes?.[0]?.nombre).filter(Boolean);
+// Equipos con conexión propia en el plano: los de 1.500 W o más y los que quedan solos en su circuito
+const equiposDedicados = (r) => (r.circuitos || []).flatMap((c) => {
+  const partes = c.partes || [];
+  if (!partes.some((x) => x.clase)) return c.tipo === 'Equipo dedicado' && partes[0]?.nombre ? [partes[0].nombre] : [];
+  const solo = c.tipo === 'Equipo dedicado' || c.tipo === 'Equipos';
+  return partes.filter((x) => x.clase === 'eq' && (x.punto || solo)).map((x) => x.nombre);
+});
 const COCINA = /horno|cocina|encimera|campana|lavavajilla|microond/i;
 const BANO = /termo|calef[oó]n|ducha|secador/i;
 
@@ -233,20 +239,22 @@ export function estimarRecorridos(modelo, r) {
   });
 
   // 1) Centros, enchufes y equipos de cada circuito
+  //    Cada parte dice si son centros, enchufes o un equipo; sin eso, se deduce del tipo de circuito.
   const feeds = circuitos.map((c) => {
     const tipoPunto = c.tipo === 'Iluminación' ? 'c' : 'e';
     const puntos = [];
     for (const parte of demanda.get(c) || []) {
       if (!parte.n) continue;
-      const si = salaPorNombre.get(parte.nombre);
-      const clave = si != null ? `${si}|${tipoPunto}` : `q|${parte.nombre}`;
+      const si = parte.clase === 'eq' ? null : (parte.ri != null && modelo.salas[parte.ri] ? parte.ri : salaPorNombre.get(parte.nombre));
+      const t = parte.clase === 'luz' ? 'c' : parte.clase === 'ench' ? 'e' : tipoPunto;
+      const clave = si != null ? `${si}|${t}` : `q|${parte.nombre}`;
       puntos.push(...(pozo.get(clave) || []).splice(0, si != null ? parte.n : 1));
     }
     return puntos;
   });
 
-  // 2) Cada interruptor va con el circuito de iluminación que tiene más centros con su letra
-  const luces = circuitos.map((c, ci) => (c.tipo === 'Iluminación' ? ci : -1)).filter((ci) => ci >= 0);
+  // 2) Cada interruptor va con el circuito con centros que tiene más centros con su letra
+  const luces = circuitos.map((c, ci) => (c.tipo === 'Iluminación' || feeds[ci].some((p) => p.tipo === 'c') ? ci : -1)).filter((ci) => ci >= 0);
   const interruptores = circuitos.map(() => []);
   for (const sala of modelo.salas) {
     for (const s of pozo.get(`${sala.i}|i`) || []) {
@@ -344,7 +352,7 @@ export function estimarRecorridos(modelo, r) {
     const cable = (base * CONDUCTORES + cableSw + retorno) * HOLGURA;
     const todos = [...feed, ...sws];
     const est = {
-      id: c.id, tipo: c.tipo, nombre: c.tipo === 'Equipo dedicado' ? (c.partes?.[0]?.nombre || c.tipo) : c.tipo.split(' (')[0],
+      id: c.id, tipo: c.tipo, nombre: c.nombre || (c.tipo === 'Equipo dedicado' ? (c.partes?.[0]?.nombre || c.tipo) : c.tipo.split(' (')[0]),
       color: COLORES[ci % COLORES.length], puntos: todos.length, interruptores: sws.length, cajas: nCajas, cajasTipo,
       canal: Math.ceil(canal), cable: Math.ceil(cable), retorno: Math.ceil(retorno), masLejano: todos.length ? Math.ceil(lejos + bajT) : 0,
       porTipo, puntosTipo, tramos,

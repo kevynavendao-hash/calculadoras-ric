@@ -1,5 +1,5 @@
 // Interfaz del asistente "Nueva instalación"
-import { TIPOS_INSTALACION, RECINTOS, CANALIZACIONES, minimosRecinto, calcularInstalacion } from './instalacion.js';
+import { TIPOS_INSTALACION, RECINTOS, CANALIZACIONES, minimosRecinto, calcularInstalacion, manualDesdeAutomaticos, moverCarga, textoParte } from './instalacion.js';
 import { diagramaUnilineal } from './unilineal.js';
 import { montarPlano } from './plano-ui.js';
 import { estimacionDesdeEstado } from './plano.js';
@@ -68,15 +68,26 @@ export function paramsDesdeEstado(s) {
   return {
     tipo: s.tipo, sistema: s.sistema, canalizaciones: s.canalizaciones?.length ? s.canalizaciones : ['embutido'], canalAlimentador: s.canalAlimentador,
     costero: s.costero, edificio: !!s.edificio, explosivo: !!s.explosivo, mt: !!s.mt, largoAlimentador: num(s.largoAlimentador), largoCircuito: num(s.largoCircuito), temp: num(s.temp) || 30,
-    recintos: (s.recintos || []).map((r) => ({ tipo: r.tipo, nombre: r.nombre, area: num(r.area) ?? superficie(r), centros: num(r.centros), wCentro: num(r.wCentro), enchufes: num(r.enchufes), wEnchufe: num(r.wEnchufe) })),
-    equipos: (s.equipos || []).map((e) => ({ nombre: e.nombre, W: num(e.W), motor: !!e.motor })),
+    recintos: (s.recintos || []).map((r) => ({ id: r.id, tipo: r.tipo, nombre: r.nombre, area: num(r.area) ?? superficie(r), centros: num(r.centros), wCentro: num(r.wCentro), enchufes: num(r.enchufes), wEnchufe: num(r.wEnchufe) })),
+    equipos: (s.equipos || []).map((e) => ({ id: e.id, nombre: e.nombre, W: num(e.W), motor: !!e.motor })),
+    circuitosManual: Array.isArray(s.circuitos) ? { lista: s.circuitos, libres: s.circLibres || {} } : null,
   };
+}
+
+// Identificador estable de cada recinto y equipo, para que los circuitos editados los sigan aunque se agreguen o quiten otros
+const nuevoId = (lista, pre) => { let n = lista.length + 1; while (lista.some((x) => x?.id === `${pre}${n}`)) n++; return `${pre}${n}`; };
+function asegurarIds(s) {
+  for (const [lista, pre] of [[s.recintos || [], 'r'], [s.equipos || [], 'q']]) {
+    for (const x of lista) if (x && !x.id) x.id = nuevoId(lista, pre);
+  }
 }
 
 export function vistaAsistente(app, state, save, setTitle) {
   state.instalacion ??= VACIO();
   const s = state.instalacion;
+  asegurarIds(s);
   setTitle('Nueva instalación');
+  let ultimo = null; // último resultado, para editar los circuitos sobre él
 
   const render = () => {
     const recHTML = s.recintos.map((r, i) => {
@@ -147,6 +158,7 @@ export function vistaAsistente(app, state, save, setTitle) {
     const p = paramsDesdeEstado(s);
     try {
       const r = calcularInstalacion(p);
+      ultimo = r;
       out.innerHTML = resultado(r, p, s._ej);
       const bi = out.querySelector('#unifilar-img');
       if (bi) bi.onclick = () => exportarUnilineal(r, p, out.querySelector('#unifilar-msg'));
@@ -211,14 +223,72 @@ export function vistaAsistente(app, state, save, setTitle) {
     form.addEventListener('click', (e) => {
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.seg) { s[b.dataset.seg] = b.dataset.val; save(); keepScroll(render); }
-      if (b.dataset.add === 'rec') { s.recintos.push({ tipo: 'dormitorio' }); save(); keepScroll(render); }
-      if (b.dataset.add === 'eq') { s.equipos.push({ nombre: '', W: '' }); save(); keepScroll(render); }
+      if (b.dataset.add === 'rec') { s.recintos.push({ tipo: 'dormitorio', id: nuevoId(s.recintos, 'r') }); save(); keepScroll(render); }
+      if (b.dataset.add === 'eq') { s.equipos.push({ nombre: '', W: '', id: nuevoId(s.equipos, 'q') }); save(); keepScroll(render); }
       if (b.dataset.del === 'rec') { s.recintos.splice(b.closest('[data-i]').dataset.i, 1); save(); keepScroll(render); }
       if (b.dataset.del === 'eq') { s.equipos.splice(b.closest('[data-e]').dataset.e, 1); save(); keepScroll(render); }
     });
-    app.querySelectorAll('[data-ej]').forEach((b) => { b.onclick = () => { state.instalacion = structuredClone(EJEMPLOS[b.dataset.ej].datos); state.instalacion._ej = b.dataset.ej; save(); vistaAsistente(app, state, save, setTitle); setTimeout(() => document.getElementById('calcular').click(), 0); }; });
+    app.querySelectorAll('[data-ej]').forEach((b) => { b.onclick = () => { state.instalacion = structuredClone(EJEMPLOS[b.dataset.ej].datos); state.instalacion._ej = b.dataset.ej; asegurarIds(state.instalacion); save(); vistaAsistente(app, state, save, setTitle); setTimeout(() => document.getElementById('calcular').click(), 0); }; });
+    bindCircuitos(app.querySelector('#wres'));
     document.getElementById('calcular').onclick = () => recalc();
     document.getElementById('limpiar').onclick = () => { state.instalacion = VACIO(); save(); vistaAsistente(app, state, save, setTitle); };
+  }
+
+  // Edición de circuitos: cada cambio parte del último resultado (ya ordenado contra las cargas actuales)
+  const editar = (fn) => {
+    if (!ultimo?.manual) return;
+    const m = structuredClone(ultimo.manual);
+    if (fn(m) === false) return;
+    s.circuitos = m.lista; s.circLibres = m.libres; save(); recalc(false);
+  };
+  const indice = (v) => (v === 'libre' || v === 'nuevo' ? v : Number(v));
+  function bindCircuitos(wres) {
+    wres.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.matches('[data-mover]') && t.value) {
+        const li = t.closest('li[data-k]');
+        const cant = li.querySelector('[data-cant]')?.value;
+        editar((m) => moverCarga(m, indice(li.dataset.desde), li.dataset.k, cant ? Number(cant) : null, indice(t.value)));
+      } else if (t.matches('[data-traer]') && t.value) {
+        const [desde, k] = [t.value.slice(0, t.value.indexOf('|')), t.value.slice(t.value.indexOf('|') + 1)];
+        const i = Number(t.closest('[data-mc]').dataset.mc);
+        editar((m) => moverCarga(m, indice(desde), k, null, i));
+      } else if (t.matches('[data-mc-nombre]')) recalc(false);
+    });
+    wres.addEventListener('input', (e) => {
+      const t = e.target;
+      if (!t.matches('[data-mc-nombre]') || !Array.isArray(s.circuitos)) return;
+      const i = Number(t.closest('[data-mc]').dataset.mc);
+      if (s.circuitos[i]) { s.circuitos[i].nombre = t.value; save(); }
+    });
+    wres.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.circ === 'editar' && ultimo) {
+        const m = manualDesdeAutomaticos(ultimo);
+        s.circuitos = m.lista; s.circLibres = m.libres; save(); recalc(false);
+      } else if (b.dataset.circ === 'agregar') {
+        editar((m) => { m.lista.push({ nombre: '', cargas: {} }); });
+      } else if (b.dataset.circ === 'auto') {
+        if (b.dataset.conf !== '1') {
+          b.dataset.conf = '1'; b.textContent = 'Se pierden tus cambios en los circuitos. Toca otra vez para confirmar.';
+          setTimeout(() => { if (b.isConnected) { delete b.dataset.conf; b.textContent = '↺ Volver a los automáticos'; } }, 4000);
+          return;
+        }
+        delete s.circuitos; delete s.circLibres; save(); recalc(false);
+      } else if (b.dataset.mcAct) {
+        const i = Number(b.closest('[data-mc]').dataset.mc);
+        editar((m) => {
+          if (b.dataset.mcAct === 'del') {
+            for (const [k, n] of Object.entries(m.lista[i].cargas)) m.libres[k] = (m.libres[k] || 0) + n;
+            m.lista.splice(i, 1);
+          } else {
+            const j = b.dataset.mcAct === 'up' ? i - 1 : i + 1;
+            if (j < 0 || j >= m.lista.length) return false;
+            [m.lista[i], m.lista[j]] = [m.lista[j], m.lista[i]];
+          }
+        });
+      }
+    });
   }
 
   // Pasa el proyecto a "Memoria de cálculo". Si allá hay otro proyecto, pide un segundo toque.
@@ -270,6 +340,94 @@ function htmlExigencias(r, p) {
   </div>`;
 }
 
+// ---------- Circuitos: propuesta de la app o edición manual ----------
+const ICONO = { luz: '💡', ench: '🔌', eq: '⚙️' };
+const plural = (n, a) => `${n} ${a}${n === 1 ? '' : 's'}`;
+
+// Automático, diferencial y conductor de referencia de un circuito
+function referenciaCirc(c) {
+  const d = c.dif;
+  return `<p class="ref-aut">Automático de referencia: <b>${c.polos || 1}P ${c.In} A curva ${c.curva}</b>`
+    + `${d ? ` · Diferencial ${d.n}: <b>${d.polos}P ${d.In} A ${d.sens} mA</b>${d.con.length ? ` (compartido con ${d.con.join(' y ')})` : ''}` : ''}`
+    + ` · Conductor <b>${sec(c.S)}</b></p>`;
+}
+const chipsCirc = (c) => `<div class="chips"><span>${esc(c.conductor)}</span>${c.ducto ? `<span>Ducto Ø ${c.ducto.d} mm</span>` : ''}<span>${fmt(c.W, 0)} W</span><span>Ib ${fmt(c.Ib, 1)} A</span><span class="${c.caida > 5 - 3 ? 'bad-t' : ''}">ΔV ${fmt(c.caida)} %</span></div>`;
+const avisosCirc = (lista) => (lista?.length ? `<ul class="avisos-c">${lista.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '');
+const tituloCirc = (c) => `<b>${c.id}</b> ${c.nombre ? `${esc(c.nombre)} <span class="mute">· ${esc(c.tipo)}</span>` : esc(c.tipo)}${c.fase ? ` · ${c.fase}` : ''}`;
+
+function htmlCircuitos(r) {
+  const nota = `<p class="note">Cada circuito lleva fase, neutro y tierra en su propio ducto (tabla 4.17 o 4.19). Si juntas varios circuitos en un mismo ducto, usa la calculadora de llenado de ducto y aplica el factor fn de la tabla 4.6 cuando haya más de 3 conductores activos. Iluminación en 10 A con 1,5 mm² y enchufes en 16 A con 2,5 mm² (RIC N°04, 5.4). Cada circuito se carga hasta el 90% de su automático (RIC N°10, 5.1.4.4). La caída de los circuitos se limita a ${fmt(5 - 3)}% para que, sumada al 3% del alimentador, no pase del 5%. Curvas de referencia: B para iluminación, C para enchufes y D para equipos con motor (RIC N°10, 5.1.4.2).</p>
+    ${r.fases ? `<p>Reparto por fase: L1 ${fmt(r.fases.L1, 0)} W · L2 ${fmt(r.fases.L2, 0)} W · L3 ${fmt(r.fases.L3, 0)} W</p>` : ''}`;
+  if (!r.manual) {
+    return `<div class="result" id="circuitos">
+    <h3>Circuitos propuestos</h3>
+    ${r.circuitos.map((c) => `<div class="circ">
+      <div class="circ-h">${tituloCirc(c)}</div>
+      <div class="circ-b">${c.partes.map((x) => esc(textoParte(x))).join(' · ')}</div>
+      ${referenciaCirc(c)}${chipsCirc(c)}${avisosCirc(c.avisos)}
+    </div>`).join('')}
+    <div class="actions"><button type="button" data-circ="editar">✏️ Editar circuitos</button></div>
+    <p class="note">Con "Editar circuitos" puedes agregar o quitar circuitos y decidir qué centros, enchufes y equipos lleva cada uno. La app recalcula el automático, el diferencial y el conductor de cada uno.</p>
+    ${nota}
+  </div>`;
+  }
+  const m = r.manual;
+  const porMi = new Map(r.circuitos.map((c) => [c.mi, c]));
+  const vacios = m.lista.map((x, j) => (porMi.has(j) ? -1 : j)).filter((j) => j >= 0);
+  const etiqueta = (j) => {
+    const c = porMi.get(j);
+    return c ? `${c.id}${c.nombre ? ` ${c.nombre}` : ''} · ${c.tipo}` : `Circuito vacío${vacios.length > 1 ? ` ${vacios.indexOf(j) + 1}` : ''}`;
+  };
+  const cargas = r.cargas || [];
+  const textoCarga = (x, n) => {
+    const w = x.W / x.n;
+    const que = x.clase === 'luz' ? plural(n, 'centro') : x.clase === 'ench' ? plural(n, 'enchufe') : '';
+    return `${ICONO[x.clase] || ''} ${x.nombre}${que ? ` · ${que} de ${fmt(w, 0)} W` : ` · ${fmt(w, 0)} W`}`;
+  };
+  const destinos = (desde) => m.lista.map((_, j) => (j === desde ? '' : `<option value="${j}">${esc(etiqueta(j))}</option>`)).join('')
+    + '<option value="nuevo">➕ Circuito nuevo</option>'
+    + (desde === 'libre' ? '' : '<option value="libre">Quitar (dejar sin circuito)</option>');
+  const filas = (obj, desde) => cargas.filter((x) => obj[x.k] > 0).map((x) => {
+    const n = obj[x.k];
+    return `<li data-k="${esc(x.k)}" data-desde="${desde}"><span class="mc-lbl">${esc(textoCarga(x, n))}</span><span class="mc-ctl">
+      ${n > 1 ? `<select data-cant aria-label="Cuántos mover"><option value="">Todos</option>${Array.from({ length: n - 1 }, (_, v) => `<option value="${v + 1}">${v + 1}</option>`).join('')}</select>` : ''}
+      <select data-mover aria-label="Mover a"><option value="">Mover a…</option>${destinos(desde)}</select></span></li>`;
+  }).join('');
+  const traer = (i) => {
+    const grupos = [];
+    const libres = cargas.filter((x) => m.libres[x.k] > 0);
+    if (libres.length) grupos.push(`<optgroup label="Sin circuito">${libres.map((x) => `<option value="libre|${esc(x.k)}">${esc(textoCarga(x, m.libres[x.k]))}</option>`).join('')}</optgroup>`);
+    m.lista.forEach((o, j) => {
+      if (j === i) return;
+      const xs = cargas.filter((x) => o.cargas[x.k] > 0);
+      if (xs.length) grupos.push(`<optgroup label="${esc(etiqueta(j))}">${xs.map((x) => `<option value="${j}|${esc(x.k)}">${esc(textoCarga(x, o.cargas[x.k]))}</option>`).join('')}</optgroup>`);
+    });
+    return grupos.length ? `<select data-traer aria-label="Traer a este circuito"><option value="">＋ Traer a este circuito…</option>${grupos.join('')}</select>` : '';
+  };
+  const tarjeta = (mc, i) => {
+    const c = porMi.get(i);
+    const li = filas(mc.cargas, i);
+    return `<div class="circ ed" data-mc="${i}">
+      <div class="circ-h mc-h"><span>${c ? tituloCirc(c) : `<b>${esc(etiqueta(i))}</b>`}</span><span class="mc-btns">
+        <button type="button" data-mc-act="up" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>↑</button><button type="button" data-mc-act="down" aria-label="Bajar" ${i === m.lista.length - 1 ? 'disabled' : ''}>↓</button><button type="button" class="del" data-mc-act="del" aria-label="Quitar circuito">✕</button></span></div>
+      <input class="mc-nom" data-mc-nombre value="${esc(mc.nombre)}" placeholder="Nombre (opcional), ej: Dormitorios" aria-label="Nombre del circuito">
+      ${li ? `<ul class="mc-items">${li}</ul>` : '<p class="min">Circuito vacío: elige abajo qué centros, enchufes o equipos lleva.</p>'}
+      ${traer(i)}
+      ${c ? `${referenciaCirc(c)}${chipsCirc(c)}${avisosCirc(c.avisos)}` : ''}
+    </div>`;
+  };
+  const libres = filas(m.libres, 'libre');
+  return `<div class="result" id="circuitos">
+    <h3>Circuitos (editados por ti)</h3>
+    <p class="note">Con "Mover a…" pasas centros, enchufes o equipos a otro circuito o a uno nuevo, y con "Traer a este circuito" eliges qué lleva cada uno. Con cada cambio se recalculan el automático, el diferencial, el conductor, la caída de tensión, el tablero, el diagrama, el plano y los materiales. Los avisos del RIC no bloquean nada: decides tú.</p>
+    ${r.avisosCirc.length ? `<div class="avisos-g">${avisosCirc(r.avisosCirc)}</div>` : ''}
+    ${m.lista.map(tarjeta).join('')}
+    ${libres ? `<div class="circ ed libre" data-mc="libre"><div class="circ-h"><b>Sin circuito</b></div><ul class="mc-items">${libres}</ul></div>` : ''}
+    <div class="actions"><button type="button" data-circ="agregar">+ Agregar circuito</button><button type="button" class="ghost" data-circ="auto">↺ Volver a los automáticos</button></div>
+    ${nota}
+  </div>`;
+}
+
 function resultado(r, p, ej) {
   const tri = p.sistema === 'tri';
   const ok = (b) => `<span class="badge ${b ? 'ok' : 'bad'}">${b ? 'Cumple' : 'Bajo el mínimo'}</span>`;
@@ -303,16 +461,7 @@ function resultado(r, p, ej) {
     </table>
   </div>
 
-  <div class="result">
-    <h3>Circuitos propuestos</h3>
-    ${r.circuitos.map((c) => `<div class="circ">
-      <div class="circ-h"><b>${c.id}</b> ${c.tipo}${c.fase ? ` · ${c.fase}` : ''}</div>
-      <div class="circ-b">${c.partes.map((x) => `${esc(x.nombre)}${x.n > 1 ? ` (${x.n})` : ''}`).join(', ')}</div>
-      <div class="chips"><span>${esc(c.conductor)}</span>${c.ducto ? `<span>Ducto Ø ${c.ducto.d} mm</span>` : ''}<span>${fmt(c.W, 0)} W</span><span>Ib ${fmt(c.Ib, 1)} A</span><span>${c.In} A curva ${c.curva}</span><span>${sec(c.S)}</span><span class="${c.caida > 5 - 3 ? 'bad-t' : ''}">ΔV ${fmt(c.caida)} %</span></div>
-    </div>`).join('')}
-    <p class="note">Cada circuito lleva fase, neutro y tierra en su propio ducto (tabla 4.17 o 4.19). Si juntas varios circuitos en un mismo ducto, usa la calculadora de llenado de ducto y aplica el factor fn de la tabla 4.6 cuando haya más de 3 conductores activos. Iluminación en 10 A con 1,5 mm² y enchufes en 16 A con 2,5 mm² (RIC N°04, 5.4). Se carga cada circuito hasta el 90% de su capacidad (RIC N°10, 5.1.4.4). La caída de los circuitos se limita a ${fmt(5 - 3)}% para que, sumada al 3% del alimentador, no pase del 5%.</p>
-    ${r.fases ? `<p>Reparto por fase: L1 ${fmt(r.fases.L1, 0)} W · L2 ${fmt(r.fases.L2, 0)} W · L3 ${fmt(r.fases.L3, 0)} W</p>` : ''}
-  </div>
+  ${htmlCircuitos(r)}
 
   <div id="plano-slot"></div>
 
@@ -331,7 +480,7 @@ function resultado(r, p, ej) {
     <ul class="tab">
       <li><b>Protección general</b>: termomagnético ${r.tablero.general.polos}P ${r.InGeneral ?? '–'} A curva ${curvaGeneral}, corte omnipolar.</li>
       ${r.diferenciales.map((d, i) => `<li><b>Diferencial ${i + 1}</b>${d.fase ? ` (${d.fase})` : ''}: ${d.polos}P ${d.In} A, 30 mA
-        <ul>${d.circuitos.map((c) => `<li>${c.id}: termomagnético 1P ${c.In} A curva ${c.curva} → ${c.tipo.toLowerCase()}, ${sec(c.S)}</li>`).join('')}</ul></li>`).join('')}
+        <ul>${d.circuitos.map((c) => `<li>${c.id}: termomagnético ${c.polos || 1}P ${c.In} A curva ${c.curva} → ${c.nombre ? `${esc(c.nombre)} (${c.tipo.toLowerCase()})` : c.tipo.toLowerCase()}, ${sec(c.S)}</li>`).join('')}</ul></li>`).join('')}
       <li>Barra de neutro y barra de tierra de protección.</li>
       <li><b>Gabinete</b>: ${r.tablero.modulos} módulos usados + 25% de reserva = ${r.tablero.modulosConReserva} → gabinete de ${r.tablero.gabinete} módulos.</li>
     </ul>

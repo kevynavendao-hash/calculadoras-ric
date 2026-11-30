@@ -256,7 +256,7 @@ export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO, est = nul
   for (const d of r.diferenciales) { const k = `Protector diferencial ${d.polos}P ${d.In} A 30 mA`; dif[k] = (dif[k] || 0) + 1; }
   for (const [k, n] of Object.entries(dif)) add('mat', k, 'un', n);
   const aut = {};
-  for (const c of r.circuitos) { const k = `Interruptor termomagnético 1P ${c.In} A curva ${c.curva}`; aut[k] = (aut[k] || 0) + 1; }
+  for (const c of r.circuitos) { const k = `Interruptor termomagnético ${c.polos || 1}P ${c.In} A curva ${c.curva}`; aut[k] = (aut[k] || 0) + 1; }
   for (const [k, n] of Object.entries(aut)) add('mat', k, 'un', n);
 
   // Conductores y ductos de circuitos: fase, neutro y tierra. Con plano, los metros estimados en él;

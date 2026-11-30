@@ -140,7 +140,7 @@ export function conductorPara(tipoInst, canal, rol) {
 const mismoGrupoCocina = (t) => t === 'cocina' || t === 'lavadero';
 
 function empaquetar(items, capW) {
-  // items: [{nombre, W, n}] -> circuitos [{W, partes:[]}]
+  // items: [{nombre, W, n, k, clase, ri}] -> circuitos [{W, partes:[]}]
   const circs = [];
   let cur = null;
   for (const it of items) {
@@ -149,14 +149,22 @@ function empaquetar(items, capW) {
     while (restN > 0) {
       if (!cur || cur.W + wUnit > capW + 1e-9) { cur = { W: 0, partes: [] }; circs.push(cur); }
       const caben = Math.max(1, Math.floor((capW - cur.W) / wUnit + 1e-9));
-      const k = Math.min(restN, caben);
-      cur.W += k * wUnit;
+      const cant = Math.min(restN, caben);
+      cur.W += cant * wUnit;
       const ult = cur.partes[cur.partes.length - 1];
-      if (ult && ult.nombre === it.nombre) ult.n += k; else cur.partes.push({ nombre: it.nombre, n: k });
-      restN -= k;
+      if (ult && ult.nombre === it.nombre && ult.k === it.k) ult.n += cant;
+      else cur.partes.push(parteDe(it, cant));
+      restN -= cant;
     }
   }
   return circs;
+}
+
+// Una parte de circuito: cuántas unidades de una carga (centros, enchufes o un equipo) lleva
+function parteDe(it, n) {
+  const x = { nombre: it.nombre, n, w: it.W / it.n };
+  for (const c of ['k', 'clase', 'ri', 'cocina', 'motor', 'horno', 'punto']) if (it[c] != null) x[c] = it[c];
+  return x;
 }
 
 function siguienteProteccion(I, min = 10) {
@@ -164,6 +172,160 @@ function siguienteProteccion(I, min = 10) {
 }
 
 const METODO_CANAL = { embutido: 'A1', vista: 'B1', intemperie: 'B1', subterraneo: 'D1' };
+
+const CAP_LUZ = 0.9 * 10 * V_MONO; // 10 A, centros al 90% (RIC N°10, 5.1.4.4)
+const CAP_ENCH = 0.9 * 16 * V_MONO;
+const HORNO = /horno|cocina|encimera/i;
+const COMERCIAL = ['comercio', 'oficina', 'bodega', 'industrial'];
+
+function circuitosAutomaticos({ luces, enchufesGen, enchufesCocina, equipos, recintos, p }) {
+  const circuitos = [];
+  for (const c of empaquetar(luces, CAP_LUZ)) circuitos.push({ tipo: 'Iluminación', W: c.W, In: 10, curva: 'B', S: 1.5, partes: c.partes });
+  for (const c of empaquetar(enchufesGen, CAP_ENCH)) circuitos.push({ tipo: 'Enchufes', W: c.W, In: 16, curva: 'C', S: 2.5, partes: c.partes });
+  if (p.tipo === 'vivienda' && (enchufesCocina.length || recintos.some((r) => mismoGrupoCocina(r.tipo)))) {
+    const cs = empaquetar(enchufesCocina.length ? enchufesCocina : [{ nombre: 'Cocina/lavadero', n: 1, W: W_ENCHUFE_DEFECTO, clase: 'ench', cocina: true }], CAP_ENCH);
+    for (const c of cs) circuitos.push({ tipo: 'Enchufes cocina y lavadero (exclusivo)', W: c.W, In: 16, curva: 'C', S: 2.5, partes: c.partes });
+  }
+  for (const e of equipos) {
+    if (e.W >= 1500 || e.dedicado) {
+      circuitos.push({ tipo: 'Equipo dedicado', W: e.W, In: 16, curva: e.motor ? 'D' : 'C', S: null, partes: [parteDe(e, 1)] });
+    } else {
+      // Equipos menores se suman a un circuito de enchufes generales con espacio
+      const dest = circuitos.find((c) => c.tipo === 'Enchufes' && c.W + e.W <= CAP_ENCH);
+      if (dest) { dest.W += e.W; dest.partes.push(parteDe(e, 1)); }
+      else circuitos.push({ tipo: 'Enchufes', W: e.W, In: 16, curva: 'C', S: 2.5, partes: [parteDe(e, 1)] });
+    }
+  }
+  return circuitos;
+}
+
+// Texto de una parte de circuito: "Living: 2 centros", "Cocina: 3 enchufes" o el nombre del equipo
+export function textoParte(x) {
+  const pl = (n, a) => `${n} ${a}${n === 1 ? '' : 's'}`;
+  if (x.clase === 'luz') return `${x.nombre}: ${pl(x.n, 'centro')}`;
+  if (x.clase === 'ench') return `${x.nombre}: ${pl(x.n, 'enchufe')}`;
+  if (x.clase === 'eq') return x.nombre;
+  return `${x.nombre}${x.n > 1 ? ` (${x.n})` : ''}`;
+}
+
+// Tipo de un circuito según lo que lleva
+export function tipoSegunCarga(partes, tipoInst) {
+  const cl = new Set(partes.map((x) => x.clase));
+  if (cl.size === 1 && cl.has('luz')) return 'Iluminación';
+  if (cl.size === 1 && cl.has('eq')) return partes.length === 1 ? 'Equipo dedicado' : 'Equipos';
+  if (!cl.has('luz')) {
+    const cocina = tipoInst === 'vivienda' && partes.some((x) => x.cocina) && partes.every((x) => x.cocina || (x.clase === 'eq' && !x.punto));
+    return cocina ? 'Enchufes cocina y lavadero (exclusivo)' : 'Enchufes';
+  }
+  return cl.has('ench') ? 'Iluminación y enchufes' : 'Iluminación y equipos';
+}
+
+/**
+ * Ordena los circuitos que armó la persona contra las cargas actuales.
+ * manual: { lista: [{ nombre, cargas: { clave: cantidad } }], libres: { clave: cantidad } }.
+ * Lo que ya no existe se descarta; si una carga creció (o es nueva), lo que falta va al circuito que ya tiene más
+ * de ella, y si ninguno la tiene queda sin circuito.
+ */
+export function conciliarCircuitos(manual, cargas) {
+  const porK = new Map(cargas.map((c) => [c.k, c]));
+  const lista = (manual?.lista || []).map((m) => ({ nombre: String(m?.nombre || ''), cargas: {} }));
+  const libres = {};
+  const asignado = new Map();
+  const tomar = (dest, k, n0) => {
+    const c = porK.get(k); if (!c) return;
+    const ya = asignado.get(k) || 0;
+    const t = Math.min(Math.max(0, Math.floor(Number(n0) || 0)), c.n - ya);
+    if (t > 0) { dest[k] = (dest[k] || 0) + t; asignado.set(k, ya + t); }
+  };
+  (manual?.lista || []).forEach((m, i) => { for (const [k, n] of Object.entries(m?.cargas || {})) tomar(lista[i].cargas, k, n); });
+  for (const [k, n] of Object.entries(manual?.libres || {})) tomar(libres, k, n);
+  for (const c of cargas) {
+    const falta = c.n - (asignado.get(c.k) || 0);
+    if (falta <= 0) continue;
+    let mejor = null;
+    for (const x of lista) if ((x.cargas[c.k] || 0) > (mejor?.cargas[c.k] || 0)) mejor = x;
+    const dest = mejor ? mejor.cargas : libres;
+    dest[c.k] = (dest[c.k] || 0) + falta;
+  }
+  return { lista, libres };
+}
+
+function circuitosManuales(manual, cargas, p) {
+  const out = [];
+  manual.lista.forEach((m, i) => {
+    // Las partes siguen el orden de las cargas: luces, enchufes y equipos
+    const partes = cargas.filter((c) => m.cargas[c.k] > 0).map((c) => parteDe(c, m.cargas[c.k]));
+    if (!partes.length) return;
+    const W = partes.reduce((a, x) => a + x.n * x.w, 0);
+    const c = { manual: true, mi: i, tipo: tipoSegunCarga(partes, p.tipo), W, S: null, partes };
+    if (m.nombre.trim()) c.nombre = m.nombre.trim();
+    out.push(c);
+  });
+  return out;
+}
+
+// Pasa los circuitos que propuso la app al formato editable
+export function manualDesdeAutomaticos(r) {
+  return {
+    lista: (r.circuitos || []).map((c) => {
+      const cargas = {};
+      for (const x of c.partes || []) if (x.k) cargas[x.k] = (cargas[x.k] || 0) + x.n;
+      return { nombre: c.nombre || '', cargas };
+    }),
+    libres: {},
+  };
+}
+
+/**
+ * Mueve cargas entre circuitos editados (modifica m). desde/hacia: índice del circuito, 'libre' (sin circuito)
+ * o, solo en hacia, 'nuevo' (crea un circuito al final). cant: cuántas unidades (por defecto todas).
+ */
+export function moverCarga(m, desde, k, cant, hacia) {
+  const src = desde === 'libre' ? m.libres : m.lista[desde]?.cargas;
+  if (!src) return false;
+  const tiene = src[k] || 0;
+  const t = Math.min(cant == null ? tiene : Math.max(1, Math.floor(cant)), tiene);
+  if (!t) return false;
+  let dst;
+  if (hacia === 'nuevo') { m.lista.push({ nombre: '', cargas: {} }); dst = m.lista[m.lista.length - 1].cargas; }
+  else dst = hacia === 'libre' ? m.libres : m.lista[hacia]?.cargas;
+  if (!dst || dst === src) return false;
+  src[k] = tiene - t; if (!src[k]) delete src[k];
+  dst[k] = (dst[k] || 0) + t;
+  return true;
+}
+
+// Automático de referencia según lo que lleva el circuito (RIC N°10, 5.1.4.1, 5.1.4.2 y 5.1.4.4)
+function proteccionCircuito(c) {
+  c.motor = c.partes.some((x) => x.clase === 'eq' && x.motor);
+  const soloEquipos = c.tipo === 'Equipo dedicado' || c.tipo === 'Equipos';
+  if (c.tipo === 'Equipo dedicado') c.In = siguienteProteccion((c.W * 1.1) / V_MONO, 16);
+  else c.In = siguienteProteccion(c.W / (0.9 * V_MONO), c.tipo === 'Iluminación' ? 10 : 16) ?? PROTECCIONES[PROTECCIONES.length - 1];
+  c.curva = c.tipo === 'Iluminación' ? 'B' : soloEquipos && c.motor ? 'D' : 'C';
+  c.polos = c.trifasico ? 3 : 1;
+}
+
+const fmtW = (w) => Math.round(w).toLocaleString('es-CL');
+const conEnchufes = (c) => c.partes.some((x) => x.clase === 'ench');
+
+// Avisos del RIC para un circuito. No bloquean el cálculo.
+function avisosCircuito(c, tipoInst) {
+  const out = [];
+  if (c.tipo === 'Iluminación' && c.In > 10) out.push(`Con ${fmtW(c.W)} W pasa del 90 % de un automático de 10 A (${fmtW(CAP_LUZ)} W), por eso queda en ${c.In} A. Para dejarlo en 10 A con 1,5 mm², pasa centros a otro circuito (RIC N°10, 5.1.4.4).`);
+  if (conEnchufes(c) && c.In > 16) out.push(`Con ${fmtW(c.W)} W pasa del 90 % de un automático de 16 A (${fmtW(CAP_ENCH)} W). Los enchufes son de 10/16 A, así que conviene dividir el circuito en vez de subir el automático (RIC N°10, 5.1.4.4).`);
+  if (tipoInst === 'vivienda') {
+    const cocina = c.partes.filter((x) => x.cocina);
+    if (cocina.length && c.tipo !== 'Enchufes cocina y lavadero (exclusivo)') out.push('Los enchufes de cocina y lavadero deben ir en un circuito exclusivo de 16 A o más (RIC N°10, 5.2 d).');
+    for (const h of c.partes.filter((x) => x.clase === 'eq' && x.horno)) {
+      if (c.partes.length > 1) out.push(`${h.nombre}: el horno o cocina eléctrica necesita un circuito independiente de 16 A o más (RIC N°10, 5.2 e).`);
+    }
+  }
+  if (COMERCIAL.includes(tipoInst) && c.partes.some((x) => x.clase === 'luz') && conEnchufes(c)) out.push('En locales comerciales, oficinas e industrias la iluminación y los enchufes van en circuitos exclusivos, separados (RIC N°10, 5.3).');
+  for (const e of c.partes.filter((x) => x.clase === 'eq' && x.punto && !(tipoInst === 'vivienda' && x.horno))) {
+    if (c.partes.length > 1) out.push(`${e.nombre} (${fmtW(e.w)} W) conviene dejarlo en un circuito propio: desde 1.500 W la app lo separa de los demás.`);
+  }
+  return out;
+}
 
 export function calcularInstalacion(p) {
   const tipoInfo = TIPOS_INSTALACION[p.tipo];
@@ -193,52 +355,51 @@ export function calcularInstalacion(p) {
     const bajoMin = [];
     if (r.centros != null && r.centros < min.centros) bajoMin.push(`centros: tiene ${r.centros}, mínimo ${min.centros}`);
     if (r.enchufes != null && r.enchufes < min.enchufes) bajoMin.push(`enchufes: tiene ${r.enchufes}, mínimo ${min.enchufes}`);
-    if (nC) luces.push({ nombre, n: nC, W: nC * wC });
-    if (nE) (p.tipo === 'vivienda' && mismoGrupoCocina(r.tipo) ? enchufesCocina : enchufesGen).push({ nombre, n: nE, W: nE * wE });
+    const rid = r.id || `i${i}`;
+    if (nC) luces.push({ nombre, n: nC, W: nC * wC, k: `${rid}:c`, clase: 'luz', ri: i });
+    if (nE) {
+      const cocina = p.tipo === 'vivienda' && mismoGrupoCocina(r.tipo);
+      (cocina ? enchufesCocina : enchufesGen).push({ nombre, n: nE, W: nE * wE, k: `${rid}:e`, clase: 'ench', ri: i, cocina });
+    }
     detalleRecintos.push({ nombre, tipo: r.tipo, area: r.area, nC, wC, nE, wE, min, bajoMin });
   }
 
-  const equipos = (p.equipos || []).filter((e) => e && e.W);
+  const equipos = (p.equipos || []).map((e, j) => (e && e.W ? {
+    nombre: e.nombre || 'Equipo', n: 1, W: e.W, k: `q:${e.id || `i${j}`}`, clase: 'eq', motor: !!e.motor,
+    horno: HORNO.test(e.nombre || ''), punto: e.W >= 1500 || !!e.dedicado, dedicado: !!e.dedicado,
+  } : null)).filter(Boolean);
   const Pluz = luces.reduce((a, x) => a + x.W, 0);
   const Penchufes = [...enchufesGen, ...enchufesCocina].reduce((a, x) => a + x.W, 0);
   const Pequipos = equipos.reduce((a, e) => a + e.W, 0);
   const Ptotal = Pluz + Penchufes + Pequipos;
+  const cargas = [...luces, ...enchufesGen, ...enchufesCocina, ...equipos];
+  const areaTotal = p.areaTotal || recintos.reduce((a, r) => a + (r.area || 0), 0);
+  const minCirc = areaTotal >= 30 ? 3 : 2;
 
-  // Circuitos
-  const circuitos = [];
-  const capLuz = 0.9 * 10 * V_MONO; // 10 A, centros al 90% (RIC N°10, 5.1.4.4)
-  const capEnch = 0.9 * 16 * V_MONO;
-  for (const c of empaquetar(luces, capLuz)) circuitos.push({ tipo: 'Iluminación', W: c.W, In: 10, curva: 'B', S: 1.5, partes: c.partes });
-  for (const c of empaquetar(enchufesGen, capEnch)) circuitos.push({ tipo: 'Enchufes', W: c.W, In: 16, curva: 'C', S: 2.5, partes: c.partes });
-  if (p.tipo === 'vivienda' && (enchufesCocina.length || recintos.some((r) => mismoGrupoCocina(r.tipo)))) {
-    const cs = empaquetar(enchufesCocina.length ? enchufesCocina : [{ nombre: 'Cocina/lavadero', n: 1, W: W_ENCHUFE_DEFECTO }], capEnch);
-    for (const c of cs) circuitos.push({ tipo: 'Enchufes cocina y lavadero (exclusivo)', W: c.W, In: 16, curva: 'C', S: 2.5, partes: c.partes });
-  }
-  for (const e of equipos) {
-    const Ib = (e.W * 1.1) / V_MONO;
-    if (e.W >= 1500 || e.dedicado) {
-      const In = siguienteProteccion(Ib, 16);
-      circuitos.push({ tipo: 'Equipo dedicado', W: e.W, In, curva: e.motor ? 'D' : 'C', S: null, partes: [{ nombre: e.nombre || 'Equipo', n: 1 }] });
-    } else {
-      // Equipos menores se suman al último circuito de enchufes generales
-      const ench = circuitos.filter((c) => c.tipo === 'Enchufes');
-      const dest = ench.find((c) => c.W + e.W <= capEnch);
-      if (dest) { dest.W += e.W; dest.partes.push({ nombre: e.nombre || 'Equipo', n: 1 }); }
-      else circuitos.push({ tipo: 'Enchufes', W: e.W, In: 16, curva: 'C', S: 2.5, partes: [{ nombre: e.nombre || 'Equipo', n: 1 }] });
-    }
-  }
+  // Circuitos: los arma la app o los define la persona
+  const manual = p.circuitosManual ? conciliarCircuitos(p.circuitosManual, cargas) : null;
+  const circuitos = manual ? circuitosManuales(manual, cargas, p) : circuitosAutomaticos({ luces, enchufesGen, enchufesCocina, equipos, recintos, p });
 
-  // Mínimo de circuitos en vivienda (RIC N°10, 5.2 b)
-  if (p.tipo === 'vivienda') {
-    const areaTotal = p.areaTotal || recintos.reduce((a, r) => a + (r.area || 0), 0);
-    const minCirc = areaTotal >= 30 ? 3 : 2;
+  // Mínimo de circuitos en vivienda (RIC N°10, 5.2 b). Los automáticos se dividen; los manuales solo avisan.
+  if (p.tipo === 'vivienda' && !manual) {
     while (circuitos.length && circuitos.length < minCirc) {
-      const mayor = [...circuitos].sort((a, b) => b.partes.reduce((s, x) => s + x.n, 0) - a.partes.reduce((s, x) => s + x.n, 0))[0];
-      const total = mayor.partes.reduce((s, x) => s + x.n, 0);
+      const puntos = (c) => c.partes.reduce((s, x) => s + x.n, 0);
+      const mayor = [...circuitos].sort((a, b) => puntos(b) - puntos(a))[0];
+      const total = puntos(mayor);
       if (total < 2) break;
-      const mitad = { ...mayor, W: mayor.W / 2, partes: [{ nombre: `${mayor.partes.map((x) => x.nombre).join(', ')} (división)`, n: Math.floor(total / 2) }] };
-      mayor.W /= 2;
-      circuitos.push(mitad);
+      // La mitad de los puntos (los últimos) pasa a un circuito nuevo del mismo tipo
+      let mover = Math.floor(total / 2);
+      const nuevas = [];
+      for (let j = mayor.partes.length - 1; j >= 0 && mover > 0; j--) {
+        const pa = mayor.partes[j];
+        const t = Math.min(mover, pa.n);
+        pa.n -= t; mover -= t;
+        nuevas.unshift({ ...pa, n: t });
+      }
+      mayor.partes = mayor.partes.filter((x) => x.n > 0);
+      const Wn = nuevas.reduce((a, x) => a + x.n * x.w, 0);
+      mayor.W -= Wn;
+      circuitos.push({ ...mayor, W: Wn, partes: nuevas });
     }
     if (circuitos.length < minCirc) avisos.push(`Una vivienda de ${areaTotal >= 30 ? '30 m² o más' : 'menos de 30 m²'} necesita al menos ${minCirc} circuitos (RIC N°10, 5.2 b).`);
   }
@@ -250,8 +411,8 @@ export function calcularInstalacion(p) {
   const pctMaxCirc = 5 - Math.min(3, p.pctAlimentador ?? 3);
   for (const c of circuitos) {
     const Ib = (c.W * 1.1) / V_MONO;
-    if (c.tipo === 'Equipo dedicado') c.In = siguienteProteccion(Ib, 16);
-    const Smin = c.tipo.startsWith('Ilum') ? 1.5 : 2.5; // RIC N°04, 5.4
+    proteccionCircuito(c);
+    const Smin = c.tipo === 'Iluminación' ? 1.5 : 2.5; // RIC N°04, 5.4
     const porI = seccionPorCorriente({ I: c.In, tipo: 70, metodo: metodoCirc, temp: p.temp || 30, nConductores: 2 });
     const SECC = [1.5, 2.5, 4, 6, 10, 16, 25, 35];
     let S = SECC.find((x) => x >= Math.max(Smin, porI?.S ?? Smin)) ?? 35;
@@ -263,6 +424,17 @@ export function calcularInstalacion(p) {
     const cond = conductorPara(p.tipo, canalPrincipal, 'circuito');
     const ducto = dimensionarDucto([{ familia: cond.familia, S, n: 3 }], { subterraneo: canalPrincipal === 'subterraneo' });
     Object.assign(c, { Ib, S, caida: cd.pct, Sminima: Smin, conductor: cond.nombre, ducto });
+    c.avisos = avisosCircuito(c, p.tipo);
+  }
+
+  // Avisos generales de los circuitos editados a mano (no bloquean)
+  const avisosCirc = [];
+  if (manual) {
+    circuitos.forEach((c, i) => { c.id = `C${i + 1}`; });
+    const sin = Object.values(manual.libres).reduce((a, n) => a + n, 0);
+    if (sin) avisosCirc.push(`Hay ${sin === 1 ? '1 punto o equipo' : `${sin} puntos o equipos`} sin circuito: no se consideran en las protecciones, el tablero, el diagrama ni los materiales.`);
+    if (p.tipo === 'vivienda' && circuitos.length < minCirc) avisosCirc.push(`Una vivienda de ${areaTotal >= 30 ? '30 m² o más' : 'menos de 30 m²'} necesita al menos ${minCirc} circuitos y tienes ${circuitos.length} (RIC N°10, 5.2 b).`);
+    if (p.tipo === 'vivienda' && enchufesCocina.length && !circuitos.some((c) => c.tipo === 'Enchufes cocina y lavadero (exclusivo)')) avisosCirc.push('Falta un circuito exclusivo para los enchufes de cocina y lavadero, de 16 A o más (RIC N°10, 5.2 d).');
   }
 
   // Fases en trifásico: balance simple
@@ -327,10 +499,14 @@ export function calcularInstalacion(p) {
     const In = DIFS.find((d) => d >= req(grupo)) ?? 100;
     diferenciales.push({ In, sens: 30, polos: tri && (grupo.some((c) => c.trifasico) || new Set(grupo.map((c) => c.fase)).size > 1) ? 4 : 2, fase: tri ? fase : undefined, circuitos: grupo });
   }
-  // Numeración en el orden del tablero
-  const enOrden = diferenciales.flatMap((d) => d.circuitos);
-  circuitos.splice(0, circuitos.length, ...enOrden);
-  circuitos.forEach((c, i) => { c.id = `C${i + 1}`; });
+  // Numeración en el orden del tablero (los editados a mano conservan el orden que les dio la persona)
+  if (!manual) {
+    const enOrden = diferenciales.flatMap((d) => d.circuitos);
+    circuitos.splice(0, circuitos.length, ...enOrden);
+    circuitos.forEach((c, i) => { c.id = `C${i + 1}`; });
+  }
+  // Diferencial que protege a cada circuito
+  diferenciales.forEach((d, i) => { for (const c of d.circuitos) c.dif = { n: i + 1, In: d.In, sens: d.sens, polos: d.polos, con: d.circuitos.filter((x) => x !== c).map((x) => x.id) }; });
 
   // Tablero: módulos DIN, 25% de reserva (RIC N°02, 6.1.16.3)
   const modGeneral = tri ? 4 : 2;
@@ -345,7 +521,7 @@ export function calcularInstalacion(p) {
 
   return {
     tipoInfo, Pluz, Penchufes, Pequipos, Ptotal, demanda: dem, kWdem, Idem, Idis, InGeneral, Vsis,
-    alimentador, circuitos, fases: circuitos.fases, diferenciales,
+    alimentador, circuitos, fases: circuitos.fases, diferenciales, cargas, manual, avisosCirc, minCirc,
     tablero: { modulos, modulosConReserva, gabinete, general: { In: InGeneral, polos: tri ? 4 : 2 } },
     recintos: detalleRecintos, faltantes, avisos, materiales: materiales(p),
   };

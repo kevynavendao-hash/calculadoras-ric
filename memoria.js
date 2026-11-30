@@ -3,6 +3,7 @@
 // cortocircuito, bandeja (RIC N°04, 7.7.9) y malla de puesta a tierra (RIC N°06).
 // Funciones puras, sin interfaz, para poder probarlas.
 import { SECCIONES, AWG, AMPACIDAD, factorFt } from './data.js';
+import { textoParte } from './instalacion.js';
 
 const SQRT3 = Math.sqrt(3);
 
@@ -471,12 +472,14 @@ export function memoriaDesdeInstalacion(p, r, est = null, nombres = {}) {
   const hayMotor = (p.equipos || []).some((e) => e.motor);
   const fd = r.Ptotal > 0 ? (r.kWdem * 1000) / r.Ptotal : 1;
   const nombreCirc = (c) => {
-    const partes = c.partes.map((x) => x.nombre).join(', ');
-    return `${c.id} ${c.tipo}${partes ? `: ${partes}` : ''}`;
+    // Si el circuito mezcla centros, enchufes o equipos, se dice qué lleva de cada recinto
+    const mixto = new Set(c.partes.map((x) => x.clase).filter(Boolean)).size > 1;
+    const partes = [...new Set(c.partes.map((x) => (mixto ? textoParte(x) : x.nombre)))].join(', ');
+    return `${c.id} ${c.nombre ? `${c.nombre} (${c.tipo.toLowerCase()})` : c.tipo}${partes ? `: ${partes}` : ''}`;
   };
   const circuitos = r.circuitos.map((c) => {
     const pl = porId.get(c.id);
-    const motor = c.tipo === 'Equipo dedicado' && c.curva === 'D';
+    const motor = (c.tipo === 'Equipo dedicado' || c.tipo === 'Equipos') && c.curva === 'D';
     return {
       id: `i${c.id}`, nombre: nombreCirc(c), cant: '1', centros: '1', W: String(Math.round(c.W)), fp: motor ? '0.85' : '1', eta: '1', fases: '1',
       L: String(pl?.masLejano || p.largoCircuito || 15), S: c.S != null ? String(c.S) : '',

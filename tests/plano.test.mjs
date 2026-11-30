@@ -99,10 +99,11 @@ test('recorridos: cada punto va a un solo circuito y los metros son coherentes',
   assert.ok(lejos.masLejano > e.masLejano);
 });
 
-test('recorridos: el circuito "(división)" se lleva su parte de los puntos', () => {
+test('recorridos: al dividir un circuito por el mínimo de la vivienda, cada parte se lleva sus puntos', () => {
   const s = { ...casa(), recintos: [{ tipo: 'living', area: '32' }], equipos: [] };
   const r = calcular(s);
-  assert.ok(r.circuitos.some((c) => /\(división\)/.test(c.partes[0].nombre)));
+  assert.equal(r.circuitos.length, 3);
+  assert.equal(r.circuitos.filter((c) => c.tipo === 'Enchufes').length, 2);
   const m = prepararPlano(s, r);
   const e = estimarRecorridos(m, r);
   assert.equal(e.lista.reduce((a, c) => a + c.puntos, 0), totalPuntos(m));
@@ -302,4 +303,24 @@ test('cajas automáticas: una de derivación sobre cada enchufe desde el que sig
   assert.deepEqual(ct.artefacto, { embutido: 2, vista: 1 });
   assert.deepEqual(ct.derivacion, { embutido: 2, vista: 0 });
   assert.deepEqual(ct.centro, { embutido: 0, vista: 0 });
+});
+
+test('recorridos: con circuitos editados, los centros y enchufes van al circuito que los lleva', async () => {
+  const { manualDesdeAutomaticos, moverCarga } = await import('../instalacion.js');
+  const s = { ...casa(), equipos: [] };
+  s.recintos.forEach((x, i) => { x.id = `r${i}`; });
+  const auto = calcular(s);
+  const m = manualDesdeAutomaticos(auto);
+  const iE = m.lista.findIndex((x) => x.cargas['r0:e']);
+  moverCarga(m, iE, 'r0:e', null, 'nuevo');
+  moverCarga(m, m.lista.findIndex((x) => x.cargas['r0:c']), 'r0:c', null, m.lista.length - 1);
+  const r = calcularInstalacion({ ...paramsDesdeEstado(s), circuitosManual: m });
+  const mixto = r.circuitos.find((c) => c.tipo === 'Iluminación y enchufes');
+  assert.ok(mixto);
+  const e = estimarRecorridos(prepararPlano(s, r), r);
+  assert.equal(e.lista.reduce((a, c) => a + c.puntos, 0), totalPuntos(prepararPlano(s, r)));
+  const est = e.porCircuito[mixto.id];
+  assert.ok(est.interruptores >= 1, 'el interruptor del living va con sus centros');
+  assert.equal(est.nodos.filter((n) => n.tipo === 'c').length, r.recintos[0].nC);
+  assert.equal(est.nodos.filter((n) => n.tipo === 'e').length, r.recintos[0].nE);
 });

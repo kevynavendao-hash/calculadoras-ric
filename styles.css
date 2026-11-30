@@ -212,3 +212,19 @@ h3.grupo{font-size:15px;margin:16px 2px 8px;color:var(--pri)}h3.grupo small{colo
 /* Aviso de resultado referencial */
 .aviso-ref{margin:10px 0 0;padding:8px 10px;border-radius:10px;background:#fff4d6;color:#5c4300;font-size:13px;line-height:1.35;border:1px solid #f2d27a}
 @media (prefers-color-scheme:dark){.aviso-ref{background:#3a3010;color:#f5dc8c;border-color:#6b5a1e}}
+/* Circuitos editables */
+.ref-aut{font-size:13.5px;margin:4px 0 6px}.mute{color:var(--mute);font-weight:400}
+.avisos-c{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:#a15c00}.avisos-c li{margin:2px 0}
+.avisos-g{border:1px solid var(--acc);background:#f2a90014;border-radius:10px;padding:4px 10px 8px;margin-bottom:8px}
+.circ.ed{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:var(--bg)}
+.circ.ed.libre{border-color:var(--acc);border-style:dashed}
+.circ.ed input,.circ.ed select{background:var(--card)}
+.mc-h{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.mc-btns{display:flex;gap:2px;flex:none}.mc-btns button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;min-width:34px;height:34px;font-size:16px;cursor:pointer}
+.mc-btns button:disabled{opacity:.35}.mc-btns .del{border-color:transparent;background:transparent;color:var(--bad)}
+.mc-nom{font-size:15px;padding:8px 10px;margin:6px 0}
+.mc-items{list-style:none;margin:6px 0;padding:0}
+.mc-items li{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 0;border-top:1px dashed var(--line)}
+.mc-lbl{flex:1 1 180px;font-size:14px}.mc-ctl{display:flex;gap:6px;flex:1 1 200px}
+.mc-ctl select,[data-traer]{font-size:14px;padding:8px 10px}.mc-ctl [data-cant]{flex:0 0 104px}
+[data-traer]{margin:4px 0 6px}
