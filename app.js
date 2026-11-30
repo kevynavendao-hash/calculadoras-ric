@@ -12,6 +12,7 @@ import { vistaBiblioteca } from './biblioteca.js';
 import { vistaHistorial, guardarEnHistorial, detalleDatos } from './historial.js';
 import { rutaClientes } from './cotizaciones.js';
 import { vistaFV } from './fv-ui.js';
+import { vistaRespaldo } from './respaldo.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -23,6 +24,23 @@ const num = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 const secLabel = (s) => `${fmt(s)} mm²${D.AWG[s] ? ` (${D.AWG[s]} ${s > 120 ? 'kcmil' : 'AWG'})` : ''}`;
+// Con calibres AWG se muestra primero el calibre: "12 AWG (3,31 mm²)"
+const secLabelC = (s, calibre) => (calibre === 'awg' && D.AWG[s] ? `${D.AWG[s]} ${s > 120 ? 'kcmil' : 'AWG'} (${fmt(s)} mm²)` : secLabel(s));
+const calibreField = { id: 'calibre', label: 'Calibres', type: 'seg', options: [['mm2', 'mm² (IEC)'], ['awg', 'AWG / kcmil']], def: 'mm2' };
+const opcionesCalibre = (v) => C.listaCalibres(v.calibre).map((x) => [String(x), secLabelC(x, v.calibre)]);
+// Si cambia la lista de calibres, deja la sección elegida en la más cercana hacia arriba
+const ajustarSeccion = (raw, lista) => {
+  const S = Number(raw.S);
+  if (!lista.includes(S)) raw.S = String(lista.find((x) => x >= S - 1e-9) ?? lista[lista.length - 1]);
+};
+// Caída de tensión: cobre, aluminio o preensamblado de aluminio
+const MATERIALES = { cu: 'Cobre', al: 'Aluminio', pre: 'Preensamblado Al' };
+const RHO_OPC = {
+  cu: [['0.018', '0,018 Ω·mm²/m (práctica habitual)'], ['0.0206', '0,0206 a 70 °C'], ['0.0221', '0,0221 a 90 °C'], ['0.017241', '0,0172 a 20 °C']],
+  al: [['0.028', '0,028 Ω·mm²/m (práctica habitual)'], ['0.034', '0,034 a 70 °C'], ['0.0362', '0,0362 a 90 °C (XLPE)'], ['0.02826', '0,0283 a 20 °C']],
+};
+const listaCaida = (v) => (v.material === 'al' ? C.SECCIONES_AL : v.material === 'pre' ? C.PREENSAMBLADO.map(([x]) => x) : C.listaCalibres(v.calibre));
+const labelCaida = (x, v) => (v.material === 'al' ? `${fmt(x)} mm² Al` : v.material === 'pre' ? C.PREENSAMBLADO.find(([y]) => y === x)?.[1] ?? `${fmt(x)} mm²` : secLabelC(x, v.calibre));
 const ok = (b, si = 'Cumple', no = 'No cumple') => `<span class="badge ${b ? 'ok' : 'bad'}">${b ? si : no}</span>`;
 const ref = (t) => `<p class="ref">📘 ${t}</p>`;
 
@@ -90,26 +108,43 @@ const CALCS = [
       { id: 'V', label: 'Tensión (V)', hint: 'Mono: 220 V. Tri: 380 V entre fases.', def: '220' },
       { id: 'I', label: 'Corriente (A)' },
       { id: 'L', label: 'Largo del tramo (m)', hint: 'Distancia de ida, la fórmula ya considera el retorno.' },
-      { id: 'S', label: 'Sección del conductor (mm²)', type: 'select', options: D.SECCIONES.map((s) => [String(s), secLabel(s)]), def: '2.5' },
+      { id: 'material', label: 'Conductor', type: 'seg', options: Object.entries(MATERIALES), def: 'cu' },
+      { ...calibreField, show: (v) => (v.material || 'cu') === 'cu' },
+      { id: 'S', label: 'Sección del conductor', type: 'select', options: (v) => listaCaida(v).map((x) => [String(x), labelCaida(x, v)]), def: '2.5' },
       { id: 'fp', label: 'Factor de potencia (cos φ)', def: '1' },
-      { id: 'rho', label: 'Resistividad del cobre', type: 'select', options: [['0.018', '0,018 Ω·mm²/m (práctica habitual)'], ['0.0206', '0,0206 a 70 °C'], ['0.0221', '0,0221 a 90 °C'], ['0.017241', '0,0172 a 20 °C']], def: '0.018' },
-      { id: 'X', label: 'Reactancia (Ω/km), opcional', hint: 'Déjalo en 0 para secciones pequeñas. Típico 0,08 en cables mayores.', def: '0' },
+      { id: 'rho', label: 'Resistividad', type: 'select', options: (v) => RHO_OPC[(v.material || 'cu') === 'cu' ? 'cu' : 'al'], def: '0.018' },
+      { id: 'X', label: 'Reactancia (Ω/km), opcional', hint: 'Déjalo en 0 para secciones pequeñas. Típico 0,08 en cables mayores y 0,1 en preensamblado.', def: '0' },
     ],
+    ajustar(raw) {
+      const mat = raw.material || 'cu';
+      ajustarSeccion(raw, listaCaida(raw));
+      const rhos = RHO_OPC[mat === 'cu' ? 'cu' : 'al'].map(([k]) => k);
+      if (!rhos.includes(raw.rho)) raw.rho = rhos[0];
+      if (raw._mat !== mat) { // el preensamblado va con reactancia de línea aérea
+        if (mat === 'pre' && (!raw.X || raw.X === '0')) raw.X = '0,1';
+        else if (raw._mat === 'pre' && raw.X === '0,1') raw.X = '0';
+        raw._mat = mat;
+      }
+    },
     ejemplo: { sistema: 'mono', tramo: 'total', V: '220', I: '16', L: '35', S: '2.5', fp: '1', rho: '0.018', X: '0' },
     ejemploTxt: 'Circuito de enchufes de 16 A, a 35 m del tablero, en 2,5 mm².',
     calc(v) {
       if (!v.V || !v.I || !v.L || !v.S) return null;
       const pctMax = v.tramo === 'alim' ? 3 : 5;
+      const mat = v.material || 'cu';
       const r = C.caidaTension(v);
-      const nec = C.seccionPorCaida({ ...v, pctMax });
+      const nec = C.seccionPorCaida({ ...v, pctMax, lista: listaCaida(v) });
+      const necCu = mat === 'cu' ? null : C.seccionPorCaida({ ...v, rho: 0.018, pctMax, lista: C.SECCIONES_MM2 });
       const formula = v.sistema === 'tri' ? 'ΔV = √3 · I · L · (R·cos φ + X·sen φ)' : 'ΔV = 2 · I · L · (R·cos φ + X·sen φ)';
       return `<div class="big">${fmt(r.pct)} % ${ok(r.pct <= pctMax)}</div>
         <table class="kv"><tr><td>Caída ΔV</td><td>${fmt(r.dV)} V</td></tr>
         <tr><td>Tensión en el extremo</td><td>${fmt(r.Vfinal)} V</td></tr>
         <tr><td>Límite</td><td>${pctMax} % = ${fmt((v.V * pctMax) / 100)} V</td></tr>
-        <tr><td>Sección mínima por caída</td><td>${fmt(nec.Smin)} mm² → usar ${nec.Snorm ? secLabel(nec.Snorm) : 'sobre 300 mm²'}</td></tr></table>
+        <tr><td>Sección mínima por caída</td><td>${fmt(nec.Smin)} mm² → usar ${nec.Snorm ? labelCaida(nec.Snorm, v) : mat === 'pre' ? 'sobre 3×95 mm²: usa dos líneas o cobre' : `sobre ${fmt(listaCaida(v).at(-1))} mm²`}</td></tr>
+        ${necCu ? `<tr><td>Lo mismo en cobre</td><td>${necCu.Snorm ? `${fmt(necCu.Snorm)} mm²` : 'sobre 300 mm²'}</td></tr>` : ''}</table>
         <p class="formula">${formula}, con R = ρ / S</p>
-        ${ref('RIC N°03, punto 5.1.3: máximo 3% en alimentadores y subalimentadores, y 5% total hasta el punto más desfavorable.')}`;
+        ${mat !== 'cu' ? `<p class="note">El aluminio conduce cerca del 61 % de lo que conduce el cobre: para la misma caída necesita unas 1,6 veces la sección. En líneas aéreas de baja tensión se permiten conductores aislados de aluminio, como el preensamblado, y la unión con el cobre de la instalación se hace con conectores bimetálicos.</p>` : ''}
+        ${ref(`RIC N°03, punto 5.1.3: máximo 3% en alimentadores y subalimentadores, y 5% total hasta el punto más desfavorable.${mat !== 'cu' ? ' RIC N°04, puntos 7.3.1 y 7.3.2 (aluminio en líneas aéreas y conectores bimetálicos).' : ''}`)}`;
     },
   },
   {
@@ -126,23 +161,26 @@ const CALCS = [
       { id: 'metodo', label: 'Método de instalación', type: 'select', options: (v) => Object.keys(D.AMPACIDAD[v.tipo || 70]).map((k) => [k, D.METODOS[k]]), def: 'B1' },
       { id: 'temp', label: 'Temperatura ambiente (°C)', hint: 'En D1/D2 usa la temperatura del suelo.', def: '30' },
       { id: 'nConductores', label: 'Conductores activos en el ducto', hint: 'El neutro de un circuito trifásico y la tierra no se cuentan.', def: '2' },
+      calibreField,
     ],
     ejemplo: { sistema: 'tri', uso: 'alimentador', I: '45', V: '380', L: '60', fp: '0,9', pctMax: '3', tipo: '90', metodo: 'B1', temp: '35', nConductores: '3' },
     ejemploTxt: 'Alimentador trifásico de 45 A, 60 m, THHN en ducto adosado, 35 °C.',
     calc(v) {
       if (!v.I || !v.V || !v.L) return null;
-      const r = C.dimensionarConductor({ ...v, tipo: Number(v.tipo), rho: 0.018 });
+      const lista = C.listaCalibres(v.calibre);
+      const sl = (x) => secLabelC(x, v.calibre);
+      const r = C.dimensionarConductor({ ...v, tipo: Number(v.tipo), rho: 0.018, lista });
       if (!r.porCorriente) return `<p class="warn">Ninguna sección de la tabla 4.4 alcanza esa corriente con estas condiciones. Revisa método, temperatura o usa conductores en paralelo.</p>`;
-      return `<div class="big">${secLabel(r.S)}</div>
+      return `<div class="big">${sl(r.S)}</div>
         <table class="kv">
-        <tr><td>Por capacidad de corriente</td><td>${secLabel(r.porCorriente.S)}</td></tr>
-        <tr><td>Por caída de tensión (${v.pctMax}%)</td><td>${r.porCaida.Snorm ? secLabel(r.porCaida.Snorm) : 'sobre 300 mm²'}</td></tr>
+        <tr><td>Por capacidad de corriente</td><td>${sl(r.porCorriente.S)}</td></tr>
+        <tr><td>Por caída de tensión (${v.pctMax}%)</td><td>${r.porCaida.Snorm ? sl(r.porCaida.Snorm) : `sobre ${sl(lista.at(-1))}`}</td></tr>
         <tr><td>Mínimo reglamentario</td><td>${fmt(r.minimo)} mm²</td></tr>
         <tr><td>It tabla 4.4</td><td>${fmt(r.cap.It)} A</td></tr>
         <tr><td>fn (tabla 4.6) · ft (tabla 4.7)</td><td>${fmt(r.cap.fn)} · ${fmt(r.cap.ft)}</td></tr>
         <tr><td>Capacidad corregida Ic</td><td>${fmt(r.cap.Ic)} A</td></tr>
         <tr><td>Caída con esta sección</td><td>${fmt(r.caida.pct)} %</td></tr>
-        <tr><td>Conductor de protección</td><td>${secLabel(r.Spe)}</td></tr></table>
+        <tr><td>Conductor de protección</td><td>${sl(r.Spe)}</td></tr></table>
         <p class="formula">Ic = It · fn · ft ≥ I</p>
         ${ref('RIC N°04 tablas 4.4, 4.6 y 4.7, punto 6.2.6. RIC N°03 punto 5.1.2 (mínimos). RIC N°06 anexo 6.7 (protección).')}
         <p class="note">La protección del circuito debe quedar entre la corriente de diseño y Ic (usa la calculadora de protecciones).</p>`;
@@ -367,13 +405,15 @@ const CALCS = [
     fields: [
       { id: 'tipo', label: 'Tipo de cable', type: 'select', options: opts(D.TIPOS_CABLE), def: '70' },
       { id: 'metodo', label: 'Método de instalación', type: 'select', options: (v) => Object.keys(D.AMPACIDAD[v.tipo || 70]).map((k) => [k, D.METODOS[k]]), def: 'B1' },
-      { id: 'S', label: 'Sección del conductor (mm²)', type: 'select', options: D.SECCIONES.map((s) => [String(s), secLabel(s)]), def: '2.5' },
+      calibreField,
+      { id: 'S', label: 'Sección del conductor', type: 'select', options: opcionesCalibre, def: '2.5' },
       { id: 'temp', label: 'Temperatura ambiente (°C)', def: '30' },
       { id: 'nConductores', label: 'Conductores activos en el ducto', hint: 'El neutro de un circuito trifásico y la tierra no se cuentan.', def: '2' },
       { id: 'In', label: 'Protección (A)', type: 'select', options: D.PROTECCIONES.map((x) => [String(x), `${x} A`]), def: '16' },
       { id: 'Ib', label: 'Corriente de diseño Ib (A), opcional', hint: 'Corriente que consume el circuito.' },
     ],
-    ejemplo: { tipo: '70', metodo: 'B1', S: '2.5', temp: '35', nConductores: '6', In: '20', Ib: '14' },
+    ejemplo: { tipo: '70', metodo: 'B1', calibre: 'mm2', S: '2.5', temp: '35', nConductores: '6', In: '20', Ib: '14' },
+    ajustar(raw) { ajustarSeccion(raw, C.listaCalibres(raw.calibre)); },
     ejemploTxt: 'Dos circuitos de enchufes en el mismo tubo (6 conductores activos), 2,5 mm² con automático de 20 A, a 35 °C.',
     calc(v) {
       if (!v.S || !v.In) return null;
@@ -381,7 +421,8 @@ const CALCS = [
       const cap = C.capacidadCorregida({ S, tipo: Number(v.tipo), metodo: v.metodo, temp: v.temp ?? 30, nConductores: v.nConductores || 2 });
       if (!cap) return '<p class="warn">La tabla 4.4 no tiene esa sección para este método o temperatura.</p>';
       const maxIn = [...D.PROTECCIONES].reverse().find((x) => x <= cap.Ic + 1e-9) ?? null;
-      const minS = D.SECCIONES.find((s) => { const c = C.capacidadCorregida({ S: s, tipo: Number(v.tipo), metodo: v.metodo, temp: v.temp ?? 30, nConductores: v.nConductores || 2 }); return c && c.Ic >= v.In; }) ?? null;
+      const sl = (x) => secLabelC(x, v.calibre);
+      const minS = C.listaCalibres(v.calibre).find((s) => { const c = C.capacidadCorregida({ S: s, tipo: Number(v.tipo), metodo: v.metodo, temp: v.temp ?? 30, nConductores: v.nConductores || 2 }); return c && c.Ic >= v.In; }) ?? null;
       const okCable = v.In <= cap.Ic + 1e-9;
       const okIb = v.Ib == null ? null : v.Ib <= v.In;
       return `<div class="big">${okCable && okIb !== false ? 'Bien coordinado' : 'No coordina'} ${ok(okCable && okIb !== false, 'Cumple', 'Revisar')}</div>
@@ -390,9 +431,9 @@ const CALCS = [
         <tr><td>In ${fmt(v.In)} A ≤ Ic</td><td>${ok(okCable)}</td></tr>
         ${okIb == null ? '' : `<tr><td>Ib ${fmt(v.Ib)} A ≤ In</td><td>${ok(okIb)}</td></tr>`}
         <tr><td>Protección máxima para este conductor</td><td>${maxIn ? `${maxIn} A` : 'Ninguna de la serie'}</td></tr>
-        <tr><td>Sección mínima para ${fmt(v.In)} A</td><td>${minS ? secLabel(minS) : 'Sobre 300 mm²'}</td></tr></table>
+        <tr><td>Sección mínima para ${fmt(v.In)} A</td><td>${minS ? sl(minS) : 'Sobre la mayor de la tabla'}</td></tr></table>
         <p class="formula">Ib ≤ In ≤ Ic, con Ic = It · fn · ft</p>
-        ${!okCable ? `<p class="warn">El automático de ${fmt(v.In)} A deja al conductor sin protección contra sobrecarga. Baja a ${maxIn ? `${maxIn} A` : 'una protección menor'} o sube la sección${minS ? ` a ${secLabel(minS)}` : ''}.</p>` : ''}
+        ${!okCable ? `<p class="warn">El automático de ${fmt(v.In)} A deja al conductor sin protección contra sobrecarga. Baja a ${maxIn ? `${maxIn} A` : 'una protección menor'} o sube la sección${minS ? ` a ${sl(minS)}` : ''}.</p>` : ''}
         ${ref('RIC N°10, 5.1.3.4 (la protección debe ser adecuada a la capacidad del conductor). RIC N°03, 5.2.2. RIC N°04, tablas 4.4, 4.6 y 4.7.')}`;
     },
   },
@@ -692,9 +733,10 @@ function home() {
       <a href="#/biblioteca"><span class="ic">📚</span><b>Biblioteca</b><small>Pliegos RIC y RGR</small></a>
       <a href="#/clientes"><span class="ic">👥</span><b>Clientes</b><small>Contactos y cotizaciones</small></a>
       <a href="#/historial"><span class="ic">🕘</span><b>Historial</b><small>Cálculos guardados</small></a>
+      <a href="#/respaldo"><span class="ic">💾</span><b>Respaldo</b><small>Guarda tus datos en el PC</small></a>
     </div>
     ${grupos}
-    <p class="disclaimer">Herramienta de apoyo. Los resultados no reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>`;
+    <p class="disclaimer">Herramienta de apoyo. Los resultados, diagramas, planos y PDF son referenciales y pueden tener errores: compruébalos siempre. No reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>`;
   avisoVersion();
 }
 
@@ -745,6 +787,7 @@ function ensureDefaults(calc) {
   for (const f of calc.fields) if (f.def != null && s[f.id] === undefined) s[f.id] = f.def;
   // Método válido para el tipo de cable
   if ((calc.id === 'conductor' || calc.id === 'cableprot') && !(s.metodo in D.AMPACIDAD[s.tipo])) s.metodo = 'B1';
+  calc.ajustar?.(s);
 }
 
 function view(calc) {
@@ -795,7 +838,7 @@ function compute(calc) {
   try { html = calc.calc(values(calc)); } catch (err) { console.error(err); html = '<p class="warn">Revisa los datos ingresados.</p>'; }
   const ej = state[calc.id]._ej ? `<p class="example">💡 Ejemplo: ${calc.ejemploTxt}</p>` : '';
   save();
-  res.innerHTML = html ? ej + html : '<p class="placeholder">Completa los datos para ver el resultado.</p>';
+  res.innerHTML = html ? `${ej}${html}<p class="aviso-ref">⚠️ Resultado referencial: compruébalo siempre antes de usarlo.</p>` : '<p class="placeholder">Completa los datos para ver el resultado.</p>';
   const hb = $('#hguardar');
   if (hb) hb.hidden = !html || !$('#res .big');
 }
@@ -814,6 +857,7 @@ function route() {
   else if (id === 'historial') { $('#back').hidden = false; vistaHistorial(app, state, save, setTitle, CALCS); }
   else if (id === 'memoria') { $('#back').hidden = false; vistaMemoria(app, state, save, setTitle); }
   else if (id === 'instalacion') { $('#back').hidden = false; vistaAsistente(app, state, save, setTitle); }
+  else if (id === 'respaldo') { $('#back').hidden = false; vistaRespaldo(app, setTitle); }
   else if (id === 'instalacion-fv') { $('#back').hidden = false; vistaFV(app, state, save, setTitle); }
   else if (refv) vistaRef(refv);
   else calc ? view(calc) : home();

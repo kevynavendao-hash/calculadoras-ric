@@ -362,6 +362,7 @@ function resultado(r, p, ej) {
   </div>
 
   ${r.avisos.length ? `<div class="result"><h3>Supuestos y recordatorios</h3><ul class="small">${r.avisos.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
+  <p class="aviso-ref">⚠️ Resultados, diagrama y plano son referenciales y pueden tener errores: compruébalos siempre antes de usarlos.</p>
   <p class="disclaimer">Propuesta preliminar para orientar el proyecto. Debe revisarla y firmarla un instalador eléctrico autorizado, con los cálculos y planos que exige el RIC N°18.</p>`;
 }
 

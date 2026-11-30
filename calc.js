@@ -1,6 +1,6 @@
 // Funciones de cálculo puras. Sin dependencias de la interfaz para poder probarlas.
 import {
-  SECCIONES, AMPACIDAD, factorFn, factorFt, DEMANDA, factorSimultaneidad,
+  SECCIONES, AWG, AMPACIDAD, factorFn, factorFt, DEMANDA, factorSimultaneidad,
   PROTECCIONES, CURVAS, FACTORES_MOTOR, AISLAMIENTO,
 } from './data.js';
 
@@ -48,15 +48,31 @@ export function caidaTension({ sistema, V, I, L, S, fp = 1, rho = 0.018, X = 0 }
   return { dV, pct, Vfinal: V - dV };
 }
 // Sección mínima para no exceder un porcentaje de caída (despreciando reactancia)
-export function seccionPorCaida({ sistema, V, I, L, fp = 1, rho = 0.018, pctMax }) {
+export function seccionPorCaida({ sistema, V, I, L, fp = 1, rho = 0.018, pctMax, lista = SECCIONES }) {
   const k = sistema === 'tri' ? SQRT3 : 2;
   const dVmax = (V * pctMax) / 100;
   const Smin = (k * I * L * rho * fp) / dVmax;
-  return { Smin, Snorm: seccionNormalizada(Smin) };
+  return { Smin, Snorm: seccionNormalizada(Smin, lista) };
 }
 export function seccionNormalizada(Smin, lista = SECCIONES) {
   return lista.find((s) => s >= Smin - 1e-9) ?? null;
 }
+
+// ---------- Calibres y material ----------
+// Secciones métricas (IEC 60228) y calibres AWG/kcmil de la tabla 4.4 del RIC N°04
+export const SECCIONES_MM2 = SECCIONES.filter((s) => !AWG[s]);
+export const SECCIONES_AWG = SECCIONES.filter((s) => AWG[s]);
+export const listaCalibres = (calibre) => (calibre === 'awg' ? SECCIONES_AWG : SECCIONES_MM2);
+// Aluminio: ρ a 20 °C 0,02826 Ω·mm²/m (61 % IACS) y α 0,00403 /°C
+export const RHO_AL_20 = 0.02826;
+export const ALFA_AL = 0.00403;
+export const rhoAluminio = (tempC) => RHO_AL_20 * (1 + ALFA_AL * (tempC - 20));
+export const SECCIONES_AL = [10, 16, 25, 35, 50, 70, 95, 120, 150, 185, 240, 300];
+// Cable preensamblado de aluminio para líneas aéreas de BT: sección de fase
+export const PREENSAMBLADO = [
+  [16, '2×16 o 4×16 mm²'], [25, '2×25 o 4×25 mm²'], [35, '3×35 mm² + neutro portante'],
+  [50, '3×50 mm² + neutro portante'], [70, '3×70 mm² + neutro portante'], [95, '3×95 mm² + neutro portante'],
+];
 
 // ---------- Capacidad de corriente (RIC N°04, 6.2) ----------
 export function capacidadCorregida({ S, tipo, metodo, temp, nConductores }) {
@@ -70,8 +86,8 @@ export function capacidadCorregida({ S, tipo, metodo, temp, nConductores }) {
   if (ft == null) return null;
   return { It, fn, ft, Ic: It * fn * ft };
 }
-export function seccionPorCorriente({ I, tipo, metodo, temp, nConductores }) {
-  for (const S of SECCIONES) {
+export function seccionPorCorriente({ I, tipo, metodo, temp, nConductores, lista = SECCIONES }) {
+  for (const S of lista) {
     const c = capacidadCorregida({ S, tipo, metodo, temp, nConductores });
     if (c && c.Ic >= I) return { S, ...c };
   }
@@ -91,10 +107,11 @@ export function dimensionarConductor(p) {
   const porCaida = seccionPorCaida({ ...p, pctMax: p.pctMax });
   const minimo = p.uso === 'alimentador' ? 4 : p.uso === 'subalimentador' ? 2.5 : p.uso === 'motor3hp' ? 2.5 : 1.5;
   const candidatos = [porCorriente?.S, porCaida.Snorm, minimo].filter((x) => x != null);
-  const S = porCorriente && porCaida.Snorm ? seccionNormalizada(Math.max(...candidatos)) : null;
+  const lista = p.lista || SECCIONES;
+  const S = porCorriente && porCaida.Snorm ? seccionNormalizada(Math.max(...candidatos), lista) : null;
   const caida = S ? caidaTension({ ...p, S }) : null;
   const cap = S ? capacidadCorregida({ ...p, S }) : null;
-  return { porCorriente, porCaida, minimo, S, caida, cap, Spe: S ? seccionProteccion(S) : null };
+  return { porCorriente, porCaida, minimo, S, caida, cap, Spe: S ? seccionNormalizada(seccionProteccion(S), lista) : null };
 }
 
 // ---------- Demanda (RIC N°03, 6.3 y 6.5) ----------

@@ -63,7 +63,7 @@ export function diagramaUnilineal(r, p = {}, opciones = {}) {
   // Alturas
   const yDist = 24; const yLim = 44; const yEmp = 60; const yNodo = 200; const yTab = 300;
   const yGen = 330; const yBarra = 386; const yDif = 404; const ySub = 446; const yAut = 460; const yTP = 512; const yTabFin = 526;
-  const yCirc = 560; const H = 640;
+  const yCirc = 560; const H = 652;
 
   const al = r.alimentador;
   const nf = tri ? 4 : 2;
@@ -174,7 +174,8 @@ export function diagramaUnilineal(r, p = {}, opciones = {}) {
   L.push(`<g opacity=".55" stroke-dasharray="3 2"><line x1="${xRes}" y1="${yBarra}" x2="${xRes}" y2="${yAut}"/>${automatico(xRes, yAut)}</g>`);
   L.push(txt(xRes, yAut + 38, 'Reserva', 'font-size="7.5" text-anchor="middle" opacity=".7"'));
 
-  L.push(txt(M, H - 8, 'Referencia generada por la app: completar kA, marcas, tipo de diferencial y valores medidos (RIC N°18, 6.3.15).', 'font-size="7" opacity=".75"'));
+  L.push(txt(M, H - 19, 'DIAGRAMA REFERENCIAL generado por Calculadoras RIC: puede tener errores, el instalador debe comprobarlo siempre.', 'font-size="7.5" font-weight="700"'));
+  L.push(txt(M, H - 8, 'Completar kA, marcas, tipo de diferencial y valores medidos (RIC N°18, 6.3.15).', 'font-size="7" opacity=".75"'));
 
   W = Math.ceil(W);
   const k = opciones.escala ?? 1.25; // un poco más grande en pantalla para leer bien en el teléfono

@@ -84,7 +84,19 @@ Grado IP (RIC N°04 anexo 4.1) con los lugares donde los pliegos exigen cada gra
 
 Cotizaciones para trabajos domiciliarios, mantenciones y proyectos: datos del instalador (con logo y licencia SEC) y del cliente con validación de RUT, ítems de materiales, mano de obra y otros, descuento, factura con IVA 19% o boleta de honorarios con retención, condiciones, historial con estados, lista de precios propia, plantillas, importación de materiales desde "Nueva instalación" y PDF profesional (jsPDF, licencia MIT, en `vendor/`) para descargar o compartir por WhatsApp. Los datos se guardan solo en el teléfono (localStorage).
 
+**Mis materiales y precios:** base de materiales y mano de obra con categorías y buscador. Trae una lista de 54 materiales comunes sin precio (conductores en mm² y AWG, tuberías, tableros y protecciones, artefactos, puesta a tierra y fotovoltaica) con los mismos nombres que usan "Nueva instalación" y la instalación fotovoltaica, así el precio se completa solo al importar. En la cotización, **📦 Agregar materiales de mi lista** permite buscarlos y elegir cantidades.
+
+Antes de generar el PDF la app recuerda revisar cantidades, precios y datos del cliente. El PDF de la cotización no lleva avisos, porque es para el cliente.
+
 **Tarifas de mano de obra:** tabla editable con valores de referencia del mercado chileno (2026, solo mano de obra) para visitas y horas, puntos a la vista, embutidos o en tabique, canalización por metro, tableros, mantenciones, reparaciones, puesta a tierra y TE1. Incluye recargos opcionales sobre la mano de obra (altura, urgencia, fin de semana, TE1), una calculadora de valor hora ((ingreso deseado + gastos) ÷ horas facturables, 100 por defecto) y un selector para agregar tarifas a una cotización. Al importar desde "Nueva instalación", la mano de obra se calcula por punto según la canalización. Son valores de referencia, no un arancel.
+
+## Respaldo de datos
+
+`#/respaldo` (atajo 💾 en el inicio): guarda en un archivo `.json` todo lo de la app (cotizaciones, clientes, mis datos, precios, tarifas, proyectos abiertos e historial) para tenerlo en el PC, en Drive o en el correo, y lo restaura en este u otro equipo. Antes de restaurar guarda una copia de los datos que había, para poder volver atrás. En `respaldo.js`.
+
+## Avisos de resultado referencial
+
+Los resultados de las calculadoras, Nueva instalación, el plano, la instalación fotovoltaica y el diagrama unilineal (también en la imagen que se exporta) indican que son referenciales y que hay que comprobarlos. En la memoria de cálculo y en la cotización, el aviso está en la app, antes de generar el PDF, y no dentro del documento.
 
 ## Preguntas RIC
 
@@ -96,8 +108,8 @@ Buscador sin conexión sobre el texto de los 19 pliegos RIC y las 6 instruccione
 |---|---|
 | Corriente, potencia y tensión (mono/trifásico) | Fórmulas generales |
 | Ley de Ohm | Fórmulas generales |
-| Caída de tensión (3% y 5%) | RIC N°03, 5.1.3 |
-| Sección de conductor (capacidad + caída + mínimos + conductor de protección) | RIC N°04 tablas 4.4, 4.6, 4.7; RIC N°03 5.1.2; RIC N°06 anexo 6.7 |
+| Caída de tensión (3% y 5%), en cobre (mm² o AWG), aluminio o preensamblado de aluminio | RIC N°03, 5.1.3; RIC N°04, 7.3.1 y 7.3.2 |
+| Sección de conductor (capacidad + caída + mínimos + conductor de protección), en mm² o AWG/kcmil | RIC N°04 tablas 4.4, 4.6, 4.7; RIC N°03 5.1.2; RIC N°06 anexo 6.7 |
 | Demanda de alimentadores | RIC N°03 tablas 3.1 y 3.2 |
 | Protecciones y curvas | RIC N°10 5.1.3 y 5.1.4; curvas IEC 60898-1 |
 | Diferencial y tierra TT | RIC N°05 5.8, 8.7, tabla 5.1 |
@@ -105,7 +117,7 @@ Buscador sin conexión sobre el texto de los 19 pliegos RIC y las 6 instruccione
 | Motores | RIC N°07 5.4.11, 5.5, tabla 7.1, 5.6.1.2 |
 | Ducto y llenado | RIC N°04 tablas 4.17, 4.19 y 4.21 |
 | Resistencia de aislamiento | RIC N°19 tabla 19.1 |
-| Conductor vs protección (Ib ≤ In ≤ Ic) | RIC N°10 5.1.3.4; RIC N°03 5.2.2; RIC N°04 tablas 4.4, 4.6 y 4.7 |
+| Conductor vs protección (Ib ≤ In ≤ Ic), en mm² o AWG/kcmil | RIC N°10 5.1.3.4; RIC N°03 5.2.2; RIC N°04 tablas 4.4, 4.6 y 4.7 |
 
 ## Uso local
 

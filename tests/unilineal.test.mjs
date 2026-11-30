@@ -11,7 +11,8 @@ test('diagrama unilineal: empalme, tierra, alimentador, general, diferenciales y
   const p = { ...base, sistema: 'mono' };
   const r = calcularInstalacion(p);
   const svg = diagramaUnilineal(r, p);
-  assert.match(svg, /^<svg[^>]+viewBox="0 0 \d+ 640" width="\d+" height="800"/);
+  assert.match(svg, /^<svg[^>]+viewBox="0 0 \d+ 652" width="\d+" height="815"/);
+  assert.match(svg, /DIAGRAMA REFERENCIAL/);
   for (const t of ['EMPRESA DISTRIBUIDORA', 'LÍMITE PROPIEDAD', 'EMPALME', 'T.P.', 'T.S.', 'T.D.A.', 'Reserva']) assert.ok(svg.includes(t), t);
   assert.ok(svg.includes(`2×${r.InGeneral} A curva C`));
   assert.ok(svg.includes(`Alimentador: 2 × ${String(r.alimentador.Smm).replace('.', ',')} mm²`));

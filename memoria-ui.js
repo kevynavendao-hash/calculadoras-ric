@@ -134,6 +134,7 @@ export function vistaMemoria(host, state, save, setTitle) {
         <p class="tref">Usa la resistividad medida (Wenner o Schlumberger a una separación parecida al largo del electrodo) o un valor de la tabla 6.2. Con diferencial, I0 es su sensibilidad.</p>`}
         <div class="result memo-r" id="r-ti"></div>`)}
       ${det('res', 'Resumen y PDF', `<div class="result memo-r" id="r-res"></div>
+        <p class="aviso-ref">⚠️ Antes de generar el PDF, revisa los datos y resultados: la app puede tener errores y el documento lo firmas tú.</p>
         <div class="actions"><button type="button" id="mm-pdf">Guardar PDF</button><button type="button" id="mm-share" class="ghost">Compartir</button></div>
         <p class="note" id="mm-msg"></p>`)}
       <p class="disclaimer">Herramienta de apoyo. Revisa los valores contra el pliego vigente y los datos de placa de cada equipo.</p>

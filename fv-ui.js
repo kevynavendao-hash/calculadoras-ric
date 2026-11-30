@@ -275,5 +275,6 @@ function resultado(r, s) {
     <div class="actions"><button type="button" id="fv-cotizar">🧾 Crear cotización con estos materiales</button></div>
     <p class="note">La cotización queda con los materiales, la mano de obra y el trámite TE4; solo te falta poner los precios y el cliente.</p>
   </div>
+  <p class="aviso-ref">⚠️ Resultados referenciales: pueden tener errores. Compruébalos siempre con las fichas técnicas y la RGR vigente antes de usarlos.</p>
   <p class="disclaimer">Propuesta preliminar para orientar el proyecto. Revisa las fichas técnicas del panel y del inversor y la versión vigente de las instrucciones técnicas RGR. El proyecto lo debe firmar un instalador eléctrico autorizado.</p>`;
 }

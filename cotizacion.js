@@ -331,6 +331,49 @@ export function materialesDesdeInstalacion(r, p, tarifas = TARIFAS_MO, est = nul
 }
 
 // Completa precios con la lista de precios del usuario (coincidencia exacta de descripción, sin distinguir mayúsculas)
+// ---------- Mis materiales: base de materiales y precios ----------
+export const CATEGORIAS_MAT = {
+  cond: 'Conductores', canal: 'Canalización y cajas', tab: 'Tableros y protecciones', art: 'Enchufes, interruptores e iluminación',
+  tierra: 'Puesta a tierra', fv: 'Fotovoltaica', varios: 'Otros materiales', mo: 'Mano de obra', otros: 'Traslados y trámites',
+};
+export const catDe = (x) => (CATEGORIAS_MAT[x.cat] ? x.cat : x.grupo === 'mo' ? 'mo' : x.grupo === 'otros' ? 'otros' : 'varios');
+// Lista inicial de materiales comunes, sin precios. Los nombres coinciden con los que arma "Nueva instalación"
+// y la instalación fotovoltaica, así el precio se completa solo al importar.
+const m = (cat, desc, unidad = 'un') => ({ cat, desc, unidad, precio: '', grupo: 'mat' });
+const tubo = (d, tipo) => m('canal', `Tubería Ø ${d} mm (${CANALIZACIONES[tipo].toLowerCase()})`, 'm');
+export const MATERIALES_COMUNES = [
+  ...[1.5, 2.5, 4, 6].map((x) => m('cond', `Conductor H07V-K (o THHN) ${String(x).replace('.', ',')} mm²`, 'm')),
+  ...['14', '12', '10'].map((x) => m('cond', `Conductor THHN ${x} AWG`, 'm')),
+  ...[4, 6, 10, 16].map((x) => m('cond', `Conductor RV-K 0,6/1 kV ${x} mm² (alimentador)`, 'm')),
+  m('cond', 'Cable preensamblado de aluminio 2×16 mm²', 'm'),
+  ...[16, 20, 25].map((d) => tubo(d, 'embutido')), ...[16, 20, 25].map((d) => tubo(d, 'vista')),
+  m('canal', 'Tubería EMT 3/4"', 'm'), m('canal', 'Moldura 20×10 mm', 'm'),
+  m('canal', 'Caja de derivación para centro de iluminación'), m('canal', 'Caja de derivación estanca IP65'),
+  m('canal', 'Curva PVC 20 mm'), m('canal', 'Copla PVC 20 mm'), m('canal', 'Abrazadera para tubería 20 mm'),
+  ...[12, 18, 24].map((n) => m('tab', `Gabinete de tablero ${n} módulos con riel DIN, barra de neutro y barra de tierra`)),
+  m('tab', 'Interruptor termomagnético 1P 10 A curva B'), m('tab', 'Interruptor termomagnético 1P 16 A curva C'), m('tab', 'Interruptor termomagnético 1P 20 A curva C'),
+  ...[25, 32, 40].map((a) => m('tab', `Interruptor termomagnético general 2P ${a} A`)),
+  m('tab', 'Protector diferencial 2P 25 A 30 mA'), m('tab', 'Protector diferencial 2P 40 A 30 mA'), m('tab', 'Peineta de conexión para automáticos'),
+  m('art', 'Enchufe doble o triple 10/16 A con caja'), m('art', 'Interruptor de iluminación con caja (revisar según comandos)'),
+  m('art', 'Interruptor 9/15 de escalera'), m('art', 'Enchufe exterior IP44 con tapa'), m('art', 'Panel LED 18 W embutido'),
+  m('art', 'Foco LED exterior 30 W'), m('art', 'Portalámpara con ampolleta LED 9 W'),
+  m('tierra', 'Puesta a tierra: barra Copperweld, conector y camarilla de registro', 'kit'), m('tierra', 'Conductor de cobre desnudo 16 mm²', 'm'),
+  m('tierra', 'Gel o sales para mejorar la puesta a tierra'),
+  m('fv', 'Panel fotovoltaico 550 Wp'), m('fv', 'Cable solar H1Z2Z2-K 4 mm² rojo (+)', 'm'), m('fv', 'Cable solar H1Z2Z2-K 4 mm² negro (−)', 'm'),
+  m('fv', 'Conectores MC4 (par macho y hembra)'), m('fv', 'Estructura de montaje por panel'),
+  m('varios', 'Fijaciones, terminales, huincha aislante y misceláneos', 'gl'), m('varios', 'Amarras plásticas (bolsa de 100)'),
+];
+// Agrega a la lista los materiales comunes que falten (por descripción) y devuelve cuántos agregó
+export function agregarComunes(lista) {
+  const hay = new Set(lista.map((x) => String(x.desc || '').trim().toLowerCase()));
+  let n = 0;
+  for (const x of MATERIALES_COMUNES) if (!hay.has(x.desc.toLowerCase())) { lista.push({ ...x }); n++; }
+  return n;
+}
+// Búsqueda sin tildes ni mayúsculas, por todas las palabras
+const sinTildes = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export const coincideMaterial = (x, q) => { const t = sinTildes(x.desc); return sinTildes(q).split(/\s+/).filter(Boolean).every((w) => t.includes(w)); };
+
 export function aplicarPrecios(items, lista = []) {
   const mapa = new Map(lista.map((x) => [x.desc.trim().toLowerCase(), x]));
   return items.map((i) => {

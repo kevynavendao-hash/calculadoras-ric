@@ -3,6 +3,7 @@ import {
   GRUPOS, UNIDADES, TIPOS_TRABAJO, ESTADOS, MODALIDADES, PLANTILLAS, CONDICIONES_DEFECTO, RETENCION_DEFECTO,
   totales, pesos, validarRut, formatearRut, limpiarRut, nuevaCotizacion, nuevoId, materialesDesdeInstalacion, aplicarPrecios,
   CATEGORIAS_MO, TARIFAS_MO, RECARGOS_DEFECTO, VALOR_HORA_DEFECTO, valorHora, brutoParaLiquido, preciosDesdeTarifas,
+  CATEGORIAS_MAT, catDe, agregarComunes, coincideMaterial,
 } from './cotizacion.js';
 import { calcularInstalacion } from './instalacion.js';
 import { estimacionDesdeEstado } from './plano.js';
@@ -71,8 +72,8 @@ function lista(app, ctx) {
   app.innerHTML = `
     ${sinPerfil ? '<p class="example">Primero completa <b>Mis datos</b> (nombre, RUT, licencia SEC, contacto y logo). Aparecerán en todas tus cotizaciones.</p>' : ''}
     <div class="actions"><button type="button" id="nueva">+ Nueva cotización</button></div>
-    <div class="actions"><a class="btn ghost" href="#/cotizaciones/perfil">Mis datos</a><a class="btn ghost" href="#/cotizaciones/precios">Mi lista de precios (${db.precios.length})</a></div>
-    <div class="actions"><a class="btn ghost" href="#/clientes">👥 Mis clientes (${db.clientes.length})</a></div>
+    <div class="actions"><a class="btn ghost" href="#/cotizaciones/perfil">Mis datos</a><a class="btn ghost" href="#/cotizaciones/precios">📦 Mis materiales y precios (${db.precios.length})</a></div>
+    <div class="actions"><a class="btn ghost" href="#/clientes">👥 Mis clientes (${db.clientes.length})</a><a class="btn ghost" href="#/respaldo">💾 Respaldo</a></div>
     <a class="result cot tar-link" href="#/cotizaciones/tarifas"><b>💲 Tarifas de mano de obra y valor hora</b><small>Precios de referencia para puntos embutidos o a la vista, tableros, visitas, mantenciones y reparaciones, recargos, y cuánto cobrar por hora.</small></a>
     <section class="cotiz-lista">
       ${cs.length ? cs.map((c) => {
@@ -83,7 +84,7 @@ function lista(app, ctx) {
           <div class="cot-f"><small>${fechaLarga(c.fecha)}</small><b>${pesos(tot.total)}</b></div></a>`;
       }).join('') : '<p class="placeholder">Aún no tienes cotizaciones.</p>'}
     </section>
-    <p class="disclaimer">Las cotizaciones se guardan solo en este teléfono. Para respaldarlas, genera el PDF y guárdalo o envíalo.</p>`;
+    <p class="disclaimer">Las cotizaciones se guardan solo en este equipo. Para no perderlas, haz un <a href="#/respaldo">respaldo</a> de tus datos y guárdalo en el PC o en Drive.</p>`;
   app.querySelector('#nueva').onclick = () => {
     const c = nuevaCotizacion(db.perfil, db.perfil.siguiente || 1);
     db.perfil.siguiente = (db.perfil.siguiente || 1) + 1;
@@ -155,29 +156,64 @@ function reducirImagen(file, max) {
 
 // ---------- Lista de precios ----------
 function precios(app, ctx) {
-  ctx.setTitle('Mi lista de precios');
-  const filas = db.precios.map((x, i) => `<div class="rec" data-i="${i}">
-      <div class="rec-h"><input data-k="desc" value="${esc(x.desc)}" placeholder="Descripción"><button type="button" class="del" data-del>✕</button></div>
+  ctx.setTitle('Mis materiales y precios');
+  let q = '';
+  const fila = (x, i) => `<div class="rec" data-i="${i}">
+      <div class="rec-h"><input data-k="desc" value="${esc(x.desc)}" placeholder="Descripción"><button type="button" class="del" data-del aria-label="Quitar">✕</button></div>
       <div class="g3">
-        <label><span>Tipo</span><select data-k="grupo">${Object.entries(GRUPOS).map(([k, l]) => `<option value="${k}" ${x.grupo === k ? 'selected' : ''}>${l.split(' (')[0]}</option>`).join('')}</select></label>
+        <label><span>Categoría</span><select data-k="cat">${Object.entries(CATEGORIAS_MAT).map(([k, l]) => `<option value="${k}" ${catDe(x) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
         <label><span>Unidad</span><select data-k="unidad">${UNIDADES.map((u) => `<option ${x.unidad === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
-        <label><span>Precio neto $</span><input data-k="precio" inputmode="numeric" value="${miles(x.precio)}"></label>
-      </div></div>`).join('');
-  app.innerHTML = `<form class="calc" autocomplete="off">
-      <p class="note">Guarda aquí tus precios de materiales y mano de obra. Al escribir un ítem en una cotización, la app te los sugiere y completa el precio. Los precios de mano de obra por punto, visita u hora están en <a href="#/cotizaciones/tarifas">Tarifas de mano de obra</a>.</p>
-      ${filas || '<p class="placeholder">Tu lista está vacía. También puedes guardar los precios desde una cotización.</p>'}
-      <button type="button" class="add" id="addp">+ Agregar precio</button>
+        <label><span>Precio neto $</span><input data-k="precio" inputmode="numeric" value="${miles(x.precio)}" placeholder="sin precio"></label>
+      </div></div>`;
+  const listaHTML = () => {
+    const xs = db.precios.map((x, i) => [x, i]).filter(([x]) => !q || coincideMaterial(x, q));
+    if (!db.precios.length) return '<p class="placeholder">Tu lista está vacía. Carga los materiales comunes o agrégalos uno a uno. También puedes guardar los precios desde una cotización.</p>';
+    if (!xs.length) return '<p class="placeholder">Ningún material coincide con la búsqueda.</p>';
+    return Object.entries(CATEGORIAS_MAT).map(([k, l]) => {
+      const de = xs.filter(([x]) => catDe(x) === k);
+      return de.length ? `<details ${q || de.length <= 12 ? 'open' : ''}><summary>${l} (${de.length})</summary>${de.map(([x, i]) => fila(x, i)).join('')}</details>` : '';
+    }).join('');
+  };
+  const sinPrecio = () => db.precios.filter((x) => x.precio === '' || x.precio == null).length;
+  const render = () => {
+    app.innerHTML = `<form class="calc" autocomplete="off">
+      <p class="note">Tu base de materiales y mano de obra. Al escribir un ítem en una cotización la app te los sugiere y completa el precio, y con <b>📦 Agregar materiales de mi lista</b> los eliges con cantidades. Los precios de mano de obra por punto, visita u hora están en <a href="#/cotizaciones/tarifas">Tarifas de mano de obra</a>.</p>
+      <label class="field"><span>Buscar</span><input id="qmat" type="search" value="${esc(q)}" placeholder="Ej: diferencial, tubería 20, THHN"></label>
+      ${db.precios.length ? `<p class="min">${db.precios.length} ítems${sinPrecio() ? ` · ${sinPrecio()} sin precio` : ''}</p>` : ''}
+      <div id="lmat">${listaHTML()}</div>
+      <button type="button" class="add" id="addp">+ Agregar material</button>
+      <button type="button" class="add" id="comunes">📦 Cargar materiales comunes (conductores, tuberías, protecciones…)</button>
+      <p id="pmsg" class="note"></p>
     </form>`;
-  const form = app.querySelector('form');
-  form.addEventListener('input', (e) => {
-    const r = e.target.closest('[data-i]'); if (!r || !e.target.dataset.k) return;
-    const k = e.target.dataset.k;
-    db.precios[r.dataset.i][k] = k === 'precio' ? numCLP(e.target.value) : e.target.value; guardar();
-  });
-  form.addEventListener('click', (e) => {
-    if (e.target.matches('[data-del]')) { db.precios.splice(e.target.closest('[data-i]').dataset.i, 1); guardar(); precios(app, ctx); }
-  });
-  app.querySelector('#addp').onclick = () => { db.precios.push({ desc: '', unidad: 'un', precio: '', grupo: 'mat' }); guardar(); precios(app, ctx); };
+    bind();
+  };
+  function bind() {
+    const form = app.querySelector('form');
+    form.addEventListener('input', (e) => {
+      if (e.target.id === 'qmat') { q = e.target.value; app.querySelector('#lmat').innerHTML = listaHTML(); return; }
+      const r = e.target.closest('[data-i]'); if (!r || !e.target.dataset.k || e.target.tagName === 'SELECT') return;
+      const k = e.target.dataset.k;
+      db.precios[r.dataset.i][k] = k === 'precio' ? numCLP(e.target.value) : e.target.value; guardar();
+    });
+    form.addEventListener('change', (e) => {
+      const r = e.target.closest('[data-i]'); if (!r || e.target.tagName !== 'SELECT') return;
+      const x = db.precios[r.dataset.i]; const k = e.target.dataset.k;
+      x[k] = e.target.value;
+      if (k === 'cat') { x.grupo = x.cat === 'mo' ? 'mo' : x.cat === 'otros' ? 'otros' : 'mat'; guardar(); keepY(render); return; }
+      guardar();
+    });
+    form.addEventListener('focusout', (e) => { if (e.target.dataset?.k === 'precio') e.target.value = miles(numCLP(e.target.value)); });
+    form.addEventListener('click', (e) => {
+      if (e.target.matches('[data-del]')) { db.precios.splice(e.target.closest('[data-i]').dataset.i, 1); guardar(); keepY(render); }
+    });
+    app.querySelector('#addp').onclick = () => { db.precios.push({ desc: '', unidad: 'un', precio: '', grupo: 'mat', cat: 'varios' }); guardar(); q = ''; render(); app.querySelector('[data-i]:last-of-type input')?.focus(); const xs = app.querySelectorAll('[data-k=desc]'); xs[xs.length - 1]?.focus(); };
+    app.querySelector('#comunes').onclick = () => {
+      const n = agregarComunes(db.precios); guardar(); render();
+      app.querySelector('#pmsg').textContent = n ? `Se agregaron ${n} materiales comunes sin precio. Completa tus precios y borra los que no uses.` : 'Ya tienes todos los materiales comunes en tu lista.';
+    };
+  }
+  const keepY = (fn) => { const y = window.scrollY; fn(); window.scrollTo(0, y); };
+  render();
 }
 
 // ---------- Tarifas de mano de obra, recargos y valor hora ----------
@@ -347,6 +383,7 @@ function editor(app, c, ctx) {
         <button type="button" id="addplant">Agregar</button>
       </div>
       <button type="button" class="add" id="importar">⬇ Importar materiales de "Nueva instalación"</button>
+      <button type="button" class="add" id="matl">📦 Agregar materiales de mi lista</button>
       <button type="button" class="add" id="tarif">🛠 Agregar mano de obra desde mis tarifas</button>
       <div id="picker"></div>
       ${Object.keys(GRUPOS).map(grupoHTML).join('')}
@@ -358,6 +395,7 @@ function editor(app, c, ctx) {
       <div id="tot" class="result"></div>
       <h3>Condiciones</h3>
       <label class="field"><span>Una por línea</span><textarea data-q="condiciones" rows="7">${esc(c.condiciones)}</textarea></label>
+      <p class="aviso-ref">⚠️ Antes de generar el PDF, revisa cantidades, precios y datos del cliente: los materiales importados o estimados por la app pueden tener errores.</p>
     </form>
     <div class="actions sticky">
       <button type="button" id="pdf">📄 Generar PDF</button>
@@ -365,7 +403,7 @@ function editor(app, c, ctx) {
       <button type="button" id="wsp" class="ghost">WhatsApp</button>
     </div>
     <div class="actions">
-      <button type="button" id="guardarprecios" class="ghost">Guardar precios en mi lista</button>
+      <button type="button" id="guardarprecios" class="ghost">Guardar precios en mis materiales</button>
       <button type="button" id="dup" class="ghost">Duplicar</button>
       <button type="button" id="del" class="ghost danger">Eliminar</button>
     </div>
@@ -412,7 +450,7 @@ function editor(app, c, ctx) {
           const q = el.value.trim().toLowerCase();
           const fs = fuentes();
           const ms = q.length < 2 ? [] : fs.filter((x) => x.desc.toLowerCase().includes(q) && x.desc.toLowerCase() !== q).slice(0, 4);
-          row.querySelector('.sugs').innerHTML = ms.map((x) => `<button type="button" class="chip" data-sug="${fs.indexOf(x)}">${esc(x.desc)} · ${pesos(x.precio)}/${esc(x.unidad)}</button>`).join('');
+          row.querySelector('.sugs').innerHTML = ms.map((x) => `<button type="button" class="chip" data-sug="${fs.indexOf(x)}">${esc(x.desc)} · ${x.precio === '' || x.precio == null ? 'sin precio' : `${pesos(x.precio)}/${esc(x.unidad)}`}</button>`).join('');
         }
         row.querySelector('.it-tot').textContent = pesos((Number(it.cant) || 0) * (Number(it.precio) || 0));
         pintarTotales();
@@ -484,6 +522,7 @@ function editor(app, c, ctx) {
       c.clienteId = x.id; guardar(); keep(render); msg(nuevo ? `${x.nombre} quedó en Mis clientes.` : `Datos de ${x.nombre} actualizados en Mis clientes.`);
     };
     app.querySelector('#tarif').onclick = () => abrirPicker();
+    app.querySelector('#matl').onclick = () => abrirPickerMat();
     app.querySelector('#pdf').onclick = () => accionPDF('descargar');
     app.querySelector('#share').onclick = () => accionPDF('compartir');
     app.querySelector('#wsp').onclick = () => {
@@ -507,7 +546,7 @@ function editor(app, c, ctx) {
         if (m) Object.assign(m, { precio: i.precio, unidad: i.unidad, grupo: i.grupo }); else db.precios.push({ desc: i.desc, unidad: i.unidad, precio: i.precio, grupo: i.grupo });
         n++;
       }
-      guardar(); msg(`${n} precio${n === 1 ? '' : 's'} guardado${n === 1 ? '' : 's'} en tu lista y tus tarifas.`);
+      guardar(); msg(`${n} precio${n === 1 ? '' : 's'} guardado${n === 1 ? '' : 's'} en tus materiales y tus tarifas.`);
     };
     app.querySelector('#dup').onclick = () => {
       const d = { ...structuredClone(c), id: nuevoId(), numero: String(db.perfil.siguiente || 1).padStart(4, '0'), fecha: new Date().toISOString().slice(0, 10), estado: 'borrador' };
@@ -521,10 +560,69 @@ function editor(app, c, ctx) {
   }
 
 
+  // Selector de materiales de "Mis materiales y precios": busca, elige cantidades y agrégalos a la cotización
+  function abrirPickerMat() {
+    const box = app.querySelector('#picker');
+    if (box.dataset.tipo === 'mat' && box.innerHTML) { box.innerHTML = ''; return; }
+    box.dataset.tipo = 'mat';
+    const sel = {};
+    const filas = (q) => Object.entries(CATEGORIAS_MAT).map(([k, l]) => {
+      const xs = db.precios.map((x, i) => [x, i]).filter(([x]) => x.desc && catDe(x) === k && (!q || coincideMaterial(x, q)));
+      return xs.length ? `<details ${q || xs.length <= 8 ? 'open' : ''}><summary>${l} (${xs.length})</summary>${xs.map(([x, i]) => `<div class="pk" data-pk="${i}">
+        <div class="pk-d">${esc(x.desc)}<small>${x.precio === '' || x.precio == null ? 'Sin precio' : `${pesos(x.precio)} / ${esc(x.unidad)}`}</small></div>
+        <div class="step"><button type="button" data-pm="-1" aria-label="Menos">−</button><input data-pq inputmode="decimal" placeholder="0" value="${sel[i] ? String(sel[i]).replace('.', ',') : ''}"><button type="button" data-pm="1" aria-label="Más">+</button></div>
+      </div>`).join('')}</details>` : '';
+    }).join('') || '<p class="placeholder">Ningún material coincide.</p>';
+    if (!db.precios.length) {
+      box.innerHTML = `<div class="picker"><p class="note">Aún no tienes materiales guardados. Carga una lista de materiales comunes (conductores, tuberías, protecciones, artefactos y fotovoltaica) y después completa tus precios.</p>
+        <div class="actions"><button type="button" id="pkcomunes">📦 Cargar materiales comunes</button><button type="button" id="pkcerrar" class="ghost">Cerrar</button></div></div>`;
+      box.querySelector('#pkcomunes').onclick = () => { agregarComunes(db.precios); guardar(); box.innerHTML = ''; abrirPickerMat(); };
+      box.querySelector('#pkcerrar').onclick = () => { box.innerHTML = ''; };
+      return;
+    }
+    box.innerHTML = `<div class="picker">
+      <p class="note">Elige cuántos de cada uno. Los precios vienen de <a href="#/cotizaciones/precios" id="edmat">tus materiales</a> y puedes cambiarlos después en cada ítem.</p>
+      <input id="pkq" type="search" placeholder="Buscar: diferencial, tubería 20, THHN…">
+      <div id="pkl">${filas('')}</div>
+      <div class="actions"><button type="button" id="pkadd" disabled>Agregar</button><button type="button" id="pkcerrar" class="ghost">Cerrar</button></div>
+    </div>`;
+    const btn = box.querySelector('#pkadd');
+    const pintar = () => {
+      const ks = Object.keys(sel).filter((k) => sel[k] > 0);
+      const tot = ks.reduce((a, k) => a + sel[k] * (Number(db.precios[k].precio) || 0), 0);
+      btn.disabled = !ks.length;
+      btn.textContent = ks.length ? `Agregar ${ks.length} ítem${ks.length > 1 ? 's' : ''}${tot ? ` · ${pesos(tot)}` : ''}` : 'Agregar';
+    };
+    box.querySelector('#edmat').onclick = () => { volver = `#/cotizaciones/${c.id}`; };
+    box.querySelector('#pkq').addEventListener('input', (e) => { e.stopPropagation(); box.querySelector('#pkl').innerHTML = filas(e.target.value); });
+    box.onclick = (e) => {
+      const b = e.target.closest('button[data-pm]'); if (!b) return;
+      const row = b.closest('[data-pk]'); const k = row.dataset.pk; const inp = row.querySelector('[data-pq]');
+      sel[k] = Math.max(0, (Number(sel[k]) || 0) + Number(b.dataset.pm));
+      inp.value = sel[k] ? String(sel[k]).replace('.', ',') : ''; pintar();
+    };
+    box.oninput = (e) => {
+      if (e.target.dataset.pq === undefined) return;
+      e.stopPropagation();
+      sel[e.target.closest('[data-pk]').dataset.pk] = Math.max(0, Number(numDec(e.target.value)) || 0); pintar();
+    };
+    box.querySelector('#pkcerrar').onclick = () => { box.innerHTML = ''; };
+    btn.onclick = () => {
+      let n = 0;
+      for (const [k, q] of Object.entries(sel)) {
+        if (!(q > 0)) continue;
+        const x = db.precios[k];
+        c.items.push({ grupo: x.grupo || 'mat', desc: x.desc, unidad: x.unidad, cant: q, precio: x.precio }); n++;
+      }
+      guardar(); keep(render); msg(n === 1 ? 'Se agregó 1 ítem desde tus materiales.' : `Se agregaron ${n} ítems desde tus materiales.`);
+    };
+  }
+
   // Selector de tarifas de mano de obra: elige cantidades y agrégalas a la cotización
   function abrirPicker() {
     const box = app.querySelector('#picker');
-    if (box.innerHTML) { box.innerHTML = ''; return; }
+    if (box.dataset.tipo === 'mo' && box.innerHTML) { box.innerHTML = ''; return; }
+    box.dataset.tipo = 'mo'; box.onclick = null; box.oninput = null;
     const sel = {};
     const cats = Object.entries(CATEGORIAS_MO).map(([ck, cn], n) => {
       const ts = db.tarifas.map((t, i) => [t, i]).filter(([t]) => t.desc && (CATEGORIAS_MO[t.cat] ? t.cat : 'propias') === ck);
@@ -566,7 +664,7 @@ function editor(app, c, ctx) {
         const t = db.tarifas[k];
         c.items.push({ grupo: t.grupo || 'mo', desc: t.desc, unidad: t.unidad, cant: q, precio: t.precio, tarifa: t.id }); n++;
       }
-      guardar(); keep(render); msg(`Se agregaron ${n} ítem${n > 1 ? 's' : ''} de mano de obra desde tus tarifas.`);
+      guardar(); keep(render); msg(n === 1 ? 'Se agregó 1 ítem de mano de obra desde tus tarifas.' : `Se agregaron ${n} ítems de mano de obra desde tus tarifas.`);
     };
   }
 

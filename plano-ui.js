@@ -48,6 +48,7 @@ export function montarPlano(slot, ctx) {
   };
   slot.innerHTML = `<div class="result plano-card">
     <h3>Plano y recorridos (aproximado)</h3>
+    <p class="aviso-ref">⚠️ Plano referencial: puede tener errores. Comprueba siempre medidas, recorridos y cantidades en la obra.</p>
     <p class="note">Ordena los recintos como quedan en la obra y ajusta sus medidas. Los centros, enchufes e interruptores se reparten solos y los puedes mover. Con eso calculo cuánta canalización y cable lleva cada circuito.</p>
     <div class="seg plano-modo">${[['ver', 'Ver'], ['recintos', 'Recintos'], ['puntos', 'Puntos'], ['letras', 'Letras a, b…'], ['tramos', 'Embutido / sobrepuesto']].map(([k, l]) => `<button type="button" data-modo="${k}" class="${s.plano.modo === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="plano-box">

@@ -7,6 +7,8 @@ import { filtrarDocumentos, DOCUMENTOS } from '../biblioteca.js';
 import { construir } from '../buscador.js';
 import { guardarEnHistorial, detalleDatos, MAX_HISTORIAL } from '../historial.js';
 import { clientesPorImportar, mismoCliente } from '../cotizaciones.js';
+import { MATERIALES_COMUNES, agregarComunes, coincideMaterial, catDe, aplicarPrecios } from '../cotizacion.js';
+import * as R from '../respaldo.js';
 import fs from 'node:fs';
 const near = (a, b, tol = 0.01) => assert.ok(Math.abs(a - b) <= tol, `${a} != ${b}`);
 
@@ -240,4 +242,83 @@ test('materiales FV: fusibles en ambos polos cuando hay strings en paralelo', ()
   assert.equal(m.find((i) => i.desc.startsWith('Fusible gPV')).cant, 4);
   assert.equal(m.find((i) => i.desc.startsWith('Panel')).cant, r.cfg.total);
   assert.ok(m.some((i) => i.grupo === 'otros' && /TE4/.test(i.desc)));
+});
+
+// ---------- Calibres AWG y aluminio ----------
+test('calibres: listas métricas y AWG separadas', () => {
+  assert.ok(C.SECCIONES_MM2.includes(2.5) && !C.SECCIONES_MM2.includes(3.31));
+  assert.ok(C.SECCIONES_AWG.includes(3.31) && !C.SECCIONES_AWG.includes(2.5));
+  assert.equal(C.SECCIONES_MM2.length + C.SECCIONES_AWG.length, 34);
+});
+
+test('sección de conductor en AWG o en mm²', () => {
+  const p = { sistema: 'mono', uso: 'circuito', I: 18, V: 220, L: 20, fp: 1, pctMax: 3, tipo: 70, metodo: 'B1', temp: 30, nConductores: 2, rho: 0.018 };
+  const mm = C.dimensionarConductor({ ...p, lista: C.SECCIONES_MM2 });
+  const awg = C.dimensionarConductor({ ...p, lista: C.SECCIONES_AWG });
+  assert.ok(C.SECCIONES_MM2.includes(mm.S) && C.SECCIONES_MM2.includes(mm.Spe));
+  assert.ok(C.SECCIONES_AWG.includes(awg.S) && C.SECCIONES_AWG.includes(awg.Spe));
+  assert.equal(C.dimensionarConductor(p).S, C.dimensionarConductor({ ...p, lista: undefined }).S); // sin lista, como antes
+});
+
+test('aluminio: resistividad y sección por caída', () => {
+  near(C.rhoAluminio(20), 0.02826, 1e-6);
+  near(C.rhoAluminio(70), 0.0340, 1e-4);
+  const al = C.seccionPorCaida({ sistema: 'mono', V: 220, I: 30, L: 150, rho: 0.028, pctMax: 3, lista: C.SECCIONES_AL });
+  const cu = C.seccionPorCaida({ sistema: 'mono', V: 220, I: 30, L: 150, rho: 0.018, pctMax: 3, lista: C.SECCIONES_MM2 });
+  assert.equal(cu.Snorm, 25); // 2·30·150·0,018 / 6,6 = 24,5
+  assert.equal(al.Snorm, 50); // 38,2 mm² → 50
+  assert.deepEqual(C.PREENSAMBLADO.map(([x]) => x), [16, 25, 35, 50, 70, 95]);
+});
+
+// ---------- Mis materiales ----------
+test('materiales comunes: se cargan sin repetir y calzan con Nueva instalación', () => {
+  const l = [{ desc: 'Panel fotovoltaico 550 wp', precio: 120000, unidad: 'un', grupo: 'mat' }];
+  const n = agregarComunes(l);
+  assert.equal(n, MATERIALES_COMUNES.length - 1);
+  assert.equal(agregarComunes(l), 0);
+  assert.equal(l[0].precio, 120000); // no pisa lo que ya tenías
+  const it = aplicarPrecios([{ desc: 'Protector diferencial 2P 25 A 30 mA', precio: '' }], [{ ...l.find((x) => x.desc === 'Protector diferencial 2P 25 A 30 mA'), precio: 18000 }]);
+  assert.equal(it[0].precio, 18000);
+  assert.ok(MATERIALES_COMUNES.every((x) => x.precio === '' && x.grupo === 'mat'));
+});
+
+test('materiales: búsqueda sin tildes y categoría por defecto', () => {
+  assert.equal(coincideMaterial({ desc: 'Tubería Ø 20 mm (embutida en muros o losas)' }, 'tuberia 20'), true);
+  assert.equal(coincideMaterial({ desc: 'Tubería Ø 20 mm' }, 'tuberia 25'), false);
+  assert.equal(catDe({ grupo: 'mo' }), 'mo');
+  assert.equal(catDe({ grupo: 'mat' }), 'varios');
+  assert.equal(catDe({ cat: 'tab', grupo: 'mat' }), 'tab');
+});
+
+// ---------- Respaldo ----------
+const memoria = (datos = {}) => {
+  const m = new Map(Object.entries(datos));
+  return { getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k), m };
+};
+
+test('respaldo: arma, lee, restaura y deshace', () => {
+  const a = memoria({ 'ric-calc-v1': JSON.stringify({ historial: [1, 2] }), 'ric-cotiz-v1': JSON.stringify({ cotizaciones: [{ id: 'x' }], clientes: [], precios: [{ desc: 'a' }] }), otra: '1' });
+  const r = R.armarRespaldo(a, new Date('2026-11-30T12:00:00Z'));
+  assert.equal(r.formato, R.FORMATO);
+  assert.deepEqual(Object.keys(r.datos).sort(), ['ric-calc-v1', 'ric-cotiz-v1']);
+  const x = R.resumenRespaldo(r);
+  assert.equal(x.cotizaciones, 1); assert.equal(x.historial, 2); assert.equal(x.precios, 1);
+  assert.match(R.textoResumen(x), /1 cotización, 0 clientes, 1 material, 2 cálculos guardados/);
+
+  const leido = R.leerRespaldo(JSON.stringify(r));
+  const b = memoria({ 'ric-cotiz-v1': JSON.stringify({ cotizaciones: [] }) });
+  R.restaurarRespaldo(b, leido);
+  assert.equal(JSON.parse(b.getItem('ric-cotiz-v1')).cotizaciones[0].id, 'x');
+  assert.equal(R.hayPrevio(b), true);
+  R.deshacerRestauracion(b);
+  assert.deepEqual(JSON.parse(b.getItem('ric-cotiz-v1')).cotizaciones, []);
+  assert.equal(b.getItem('ric-calc-v1'), null); // no estaba antes
+  assert.equal(R.hayPrevio(b), false);
+});
+
+test('respaldo: rechaza archivos que no son respaldos', () => {
+  assert.throws(() => R.leerRespaldo('hola'), /no es un respaldo/);
+  assert.throws(() => R.leerRespaldo(JSON.stringify({ formato: 'otro', datos: {} })), /no es un respaldo/);
+  assert.throws(() => R.leerRespaldo(JSON.stringify({ formato: R.FORMATO, datos: {} })), /vacío/);
+  assert.match(R.nombreRespaldo(new Date(2026, 10, 30, 10)), /^respaldo-calculadoras-ric-2026-11-30\.json$/);
 });
