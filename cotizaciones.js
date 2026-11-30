@@ -1,7 +1,7 @@
 // Interfaz de la sección "Cotizaciones": historial, editor, mis datos y lista de precios.
 import {
   GRUPOS, UNIDADES, TIPOS_TRABAJO, ESTADOS, MODALIDADES, PLANTILLAS, CONDICIONES_DEFECTO, RETENCION_DEFECTO,
-  totales, pesos, validarRut, formatearRut, nuevaCotizacion, nuevoId, materialesDesdeInstalacion, aplicarPrecios,
+  totales, pesos, validarRut, formatearRut, limpiarRut, nuevaCotizacion, nuevoId, materialesDesdeInstalacion, aplicarPrecios,
   CATEGORIAS_MO, TARIFAS_MO, RECARGOS_DEFECTO, VALOR_HORA_DEFECTO, valorHora, brutoParaLiquido, preciosDesdeTarifas,
 } from './cotizacion.js';
 import { calcularInstalacion } from './instalacion.js';
@@ -32,6 +32,7 @@ function iniciar(d) {
   d.tarifas ??= structuredClone(TARIFAS_MO);
   d.recargos ??= structuredClone(RECARGOS_DEFECTO);
   d.valorHora ??= { ...VALOR_HORA_DEFECTO };
+  d.clientes ??= [];
   return d;
 }
 // Precios de tu lista y de tus tarifas, para sugerir al escribir un ítem (tu lista tiene prioridad)
@@ -71,6 +72,7 @@ function lista(app, ctx) {
     ${sinPerfil ? '<p class="example">Primero completa <b>Mis datos</b> (nombre, RUT, licencia SEC, contacto y logo). Aparecerán en todas tus cotizaciones.</p>' : ''}
     <div class="actions"><button type="button" id="nueva">+ Nueva cotización</button></div>
     <div class="actions"><a class="btn ghost" href="#/cotizaciones/perfil">Mis datos</a><a class="btn ghost" href="#/cotizaciones/precios">Mi lista de precios (${db.precios.length})</a></div>
+    <div class="actions"><a class="btn ghost" href="#/clientes">👥 Mis clientes (${db.clientes.length})</a></div>
     <a class="result cot tar-link" href="#/cotizaciones/tarifas"><b>💲 Tarifas de mano de obra y valor hora</b><small>Precios de referencia para puntos embutidos o a la vista, tableros, visitas, mantenciones y reparaciones, recargos, y cuánto cobrar por hora.</small></a>
     <section class="cotiz-lista">
       ${cs.length ? cs.map((c) => {
@@ -330,11 +332,13 @@ function editor(app, c, ctx) {
         <label class="field"><span>Validez (días)</span><input data-q="validez" inputmode="numeric" value="${esc(c.validez)}"></label>
       </div>
       <h3>Cliente</h3>
+      ${db.clientes.length ? `<div class="plant"><select id="elegircl"><option value="">Elegir de mis clientes…</option>${[...db.clientes].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es')).map((x) => `<option value="${x.id}" ${c.clienteId === x.id ? 'selected' : ''}>${esc(x.nombre || 'Sin nombre')}${x.comuna ? ` · ${esc(x.comuna)}` : ''}</option>`).join('')}</select></div>` : ''}
       ${cIn('nombre', 'Nombre o razón social')}
       ${cIn('rut', 'RUT', 'placeholder="12.345.678-9"')}<small id="rutc" class="min"></small>
       ${cIn('direccion', 'Dirección de la obra')}
       ${cIn('comuna', 'Comuna')}
       <div class="g2">${cIn('telefono', 'Teléfono', 'inputmode="tel"')}${cIn('email', 'Correo', 'inputmode="email"')}</div>
+      <button type="button" class="add" id="guardarcl">👥 ${c.clienteId && db.clientes.some((x) => x.id === c.clienteId) ? 'Actualizar en' : 'Guardar en'} mis clientes</button>
       <h3>Trabajo</h3>
       <label class="field"><span>Tipo de trabajo</span><select data-q="tipoTrabajo">${TIPOS_TRABAJO.map((t) => `<option ${c.tipoTrabajo === t ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
       <label class="field"><span>Descripción del trabajo</span><textarea data-q="descripcion" rows="4" placeholder="Qué se hará, dónde y con qué alcance">${esc(c.descripcion)}</textarea></label>
@@ -465,6 +469,20 @@ function editor(app, c, ctx) {
       c.tipoTrabajo = 'Instalación eléctrica nueva';
       guardar(); keep(render); msg(`Se importaron ${items.length} ítems con cantidades estimadas${plano ? ' (cable y canalización según el plano)' : ''}. La mano de obra usa tus tarifas por punto. Revisa cantidades y completa los precios de materiales.`);
     };
+    const elegir = app.querySelector('#elegircl');
+    if (elegir) elegir.onchange = () => {
+      const x = db.clientes.find((k) => k.id === elegir.value); if (!x) return;
+      for (const k of CAMPOS_CLIENTE) cl[k] = x[k] || '';
+      c.clienteId = x.id; guardar(); keep(render); msg(`Datos de ${x.nombre} cargados.`);
+    };
+    app.querySelector('#guardarcl').onclick = () => {
+      if (!String(cl.nombre || '').trim()) { msg('Escribe al menos el nombre del cliente.'); return; }
+      let x = db.clientes.find((k) => k.id === c.clienteId) || db.clientes.find((k) => mismoCliente(k, c));
+      const nuevo = !x;
+      if (!x) { x = nuevoCliente(); db.clientes.push(x); }
+      for (const k of CAMPOS_CLIENTE) x[k] = cl[k] || '';
+      c.clienteId = x.id; guardar(); keep(render); msg(nuevo ? `${x.nombre} quedó en Mis clientes.` : `Datos de ${x.nombre} actualizados en Mis clientes.`);
+    };
     app.querySelector('#tarif').onclick = () => abrirPicker();
     app.querySelector('#pdf').onclick = () => accionPDF('descargar');
     app.querySelector('#share').onclick = () => accionPDF('compartir');
@@ -580,5 +598,149 @@ function editor(app, c, ctx) {
     msg(modo === 'compartir' ? 'Tu teléfono no permite compartir archivos desde aquí; se descargó el PDF.' : `PDF descargado: ${nombre}`);
   }
 
+  render();
+}
+
+// ---------- Clientes ----------
+const CAMPOS_CLIENTE = ['nombre', 'rut', 'direccion', 'comuna', 'telefono', 'email'];
+const normTxt = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+// Una cotización es del cliente si quedó enlazada, o si coincide el RUT, o el nombre cuando no está enlazada a otro
+export function mismoCliente(k, c) {
+  if (c.clienteId) return c.clienteId === k.id;
+  const r1 = limpiarRut(k.rut); const r2 = limpiarRut(c.cliente?.rut);
+  if (r1 && r2) return r1 === r2;
+  return !!normTxt(k.nombre) && normTxt(k.nombre) === normTxt(c.cliente?.nombre);
+}
+const cotizacionesDe = (k) => db.cotizaciones.filter((c) => mismoCliente(k, c)).sort((a, b) => (b.fecha + b.numero).localeCompare(a.fecha + a.numero));
+function nuevoCliente(datos = {}) {
+  return { id: nuevoId(), creado: new Date().toISOString().slice(0, 10), notas: '', ...Object.fromEntries(CAMPOS_CLIENTE.map((k) => [k, datos[k] || ''])) };
+}
+// Clientes que aparecen en cotizaciones y aún no están en la lista
+export function clientesPorImportar(cotizaciones, clientes) {
+  const out = [];
+  for (const c of cotizaciones) {
+    if (!String(c.cliente?.nombre || '').trim()) continue;
+    const sinId = { ...c, clienteId: null };
+    if (c.clienteId && clientes.some((k) => k.id === c.clienteId)) continue;
+    if (clientes.some((k) => mismoCliente(k, sinId)) || out.some((k) => mismoCliente(k, sinId))) continue;
+    out.push(nuevoCliente(c.cliente));
+  }
+  return out;
+}
+const telWsp = (t) => { let tel = String(t || '').replace(/\D/g, ''); if (tel.length === 9 && tel.startsWith('9')) tel = '56' + tel; return tel; };
+
+export function rutaClientes(app, sub, ctx) {
+  db = iniciar(cargar());
+  if (!sub) return listaClientes(app, ctx);
+  if (sub === 'nuevo') { const k = nuevoCliente(); db.clientes.push(k); guardar(); location.replace(`#/clientes/${k.id}`); return; }
+  const k = db.clientes.find((x) => x.id === sub);
+  if (!k) { location.replace('#/clientes'); return; }
+  return fichaCliente(app, k, ctx);
+}
+
+function listaClientes(app, ctx) {
+  ctx.setTitle('Clientes');
+  const vacio = (k) => !CAMPOS_CLIENTE.some((f) => String(k[f] || '').trim()) && !String(k.notas || '').trim();
+  if (db.clientes.some(vacio)) { db.clientes = db.clientes.filter((k) => !vacio(k)); guardar(); }
+  const host = document.createElement('div');
+  app.replaceChildren(host);
+  host.innerHTML = `<div class="actions"><a class="btn" href="#/clientes/nuevo">+ Nuevo cliente</a></div>
+    <div id="climp"></div>
+    <label class="field"><span>Buscar</span><input id="clq" type="search" placeholder="Nombre, RUT, comuna o teléfono" autocomplete="off"></label>
+    <section id="cllista"></section>
+    <p class="disclaimer">Los clientes se guardan solo en este teléfono, junto con tus cotizaciones.</p>`;
+  const q = host.querySelector('#clq');
+  const pintarImp = () => {
+    const pend = clientesPorImportar(db.cotizaciones, db.clientes);
+    host.querySelector('#climp').innerHTML = pend.length ? `<button type="button" class="add" id="importarcl">⬇ Agregar ${pend.length} cliente${pend.length > 1 ? 's' : ''} de tus cotizaciones</button>` : '';
+    const b = host.querySelector('#importarcl');
+    if (b) b.onclick = () => { db.clientes.push(...clientesPorImportar(db.cotizaciones, db.clientes)); guardar(); pintarImp(); pintar(); };
+  };
+  const pintar = () => {
+    const t = normTxt(q.value);
+    const ks = [...db.clientes].sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'))
+      .filter((k) => !t || normTxt(`${k.nombre} ${k.rut} ${k.comuna} ${k.telefono} ${k.email} ${k.direccion}`).includes(t) || limpiarRut(k.rut).includes(limpiarRut(t)) && limpiarRut(t).length > 3);
+    host.querySelector('#cllista').innerHTML = ks.length ? ks.map((k) => {
+      const cs = cotizacionesDe(k);
+      const acept = cs.filter((c) => c.estado === 'aceptada').reduce((a, c) => a + totales(c, db.perfil).total, 0);
+      return `<a class="result cot" href="#/clientes/${k.id}">
+        <div class="cot-h"><b>${esc(k.nombre || 'Sin nombre')}</b>${k.rut ? `<small>${esc(k.rut)}</small>` : ''}</div>
+        <div>${[k.comuna, k.telefono].filter(Boolean).map(esc).join(' · ') || '<span class="min">Sin datos de contacto</span>'}</div>
+        <div class="cot-f"><small>${cs.length} cotizaci${cs.length === 1 ? 'ón' : 'ones'}</small>${acept ? `<b>${pesos(acept)} aceptado</b>` : ''}</div></a>`;
+    }).join('') : `<p class="placeholder">${db.clientes.length ? 'No hay clientes que coincidan.' : 'Aún no tienes clientes. Agrega uno o guárdalo desde una cotización.'}</p>`;
+  };
+  q.addEventListener('input', pintar);
+  pintarImp(); pintar();
+}
+
+function fichaCliente(app, k, ctx) {
+  ctx.setTitle(k.nombre || 'Nuevo cliente');
+  const host = document.createElement('div');
+  app.replaceChildren(host);
+  let confirmar = false;
+  const campo = (f, l, extra = '') => `<label class="field"><span>${l}</span><input data-k="${f}" value="${esc(k[f])}" ${extra}></label>`;
+  const contacto = () => {
+    const tel = String(k.telefono || '').replace(/[^\d+]/g, '');
+    const bs = [];
+    if (tel) bs.push(`<button type="button" class="ghost" data-ir="tel:${esc(tel)}">📞 Llamar</button>`, `<button type="button" class="ghost" data-ir="https://wa.me/${telWsp(k.telefono)}">💬 WhatsApp</button>`);
+    if (k.email) bs.push(`<button type="button" class="ghost" data-ir="mailto:${esc(String(k.email).trim())}">✉️ Correo</button>`);
+    return bs.length ? `<div class="actions">${bs.join('')}</div>` : '';
+  };
+  const cotHTML = () => {
+    const cs = cotizacionesDe(k);
+    return cs.length ? cs.map((c) => `<a class="result cot" href="#/cotizaciones/${c.id}">
+        <div class="cot-h"><b>N° ${esc(c.numero)}</b><span class="est est-${c.estado}">${ESTADOS[c.estado] || c.estado}</span></div>
+        <div>${esc(c.tipoTrabajo)}</div><div class="cot-f"><small>${fechaLarga(c.fecha)}</small><b>${pesos(totales(c, db.perfil).total)}</b></div></a>`).join('')
+      : '<p class="placeholder">Sin cotizaciones todavía.</p>';
+  };
+  const render = () => {
+    host.innerHTML = `<form class="calc wiz" autocomplete="off">
+      ${campo('nombre', 'Nombre o razón social')}
+      ${campo('rut', 'RUT', 'placeholder="12.345.678-9"')}<small id="clrut" class="min"></small>
+      ${campo('direccion', 'Dirección')}
+      ${campo('comuna', 'Comuna')}
+      <div class="g2">${campo('telefono', 'Teléfono', 'inputmode="tel" placeholder="+56 9 1234 5678"')}${campo('email', 'Correo', 'inputmode="email"')}</div>
+      <label class="field"><span>Notas</span><textarea data-k="notas" rows="3" placeholder="Por ejemplo: empalme, tipo de instalación, cómo llegar">${esc(k.notas)}</textarea></label>
+      <p class="note">Se guarda automáticamente.</p>
+    </form>
+    <div id="clcont">${contacto()}</div>
+    <div class="actions"><button type="button" id="clcot">+ Nueva cotización para este cliente</button></div>
+    <h3>Cotizaciones</h3>
+    <section id="clcots">${cotHTML()}</section>
+    <div class="actions"><button type="button" id="cldel" class="ghost danger">${confirmar ? 'Toca de nuevo para eliminar' : 'Eliminar cliente'}</button></div>
+    <p class="min">Al eliminar el cliente, sus cotizaciones se mantienen.</p>`;
+    chk();
+  };
+  const chk = () => { const el = host.querySelector('#clrut'); if (el) el.textContent = k.rut ? (validarRut(k.rut) ? '✓ RUT válido' : '✗ RUT no válido') : ''; };
+  host.addEventListener('input', (e) => {
+    const f = e.target.dataset.k; if (!f) return;
+    k[f] = e.target.value; guardar();
+    if (f === 'rut') chk();
+    if (f === 'nombre') ctx.setTitle(k.nombre || 'Nuevo cliente');
+    if (f === 'telefono' || f === 'email') host.querySelector('#clcont').innerHTML = contacto();
+    // Mantiene al día los datos del cliente en sus cotizaciones en borrador
+    if (CAMPOS_CLIENTE.includes(f)) { for (const c of db.cotizaciones) if (c.clienteId === k.id && c.estado === 'borrador') c.cliente[f] = k[f]; guardar(); }
+  });
+  host.addEventListener('change', (e) => {
+    if (e.target.dataset.k === 'rut' && validarRut(e.target.value)) { k.rut = formatearRut(e.target.value); e.target.value = k.rut; guardar(); }
+  });
+  host.addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.ir) { abrirExterno(b.dataset.ir); return; }
+    if (b.id === 'clcot') {
+      const c = nuevaCotizacion(db.perfil, db.perfil.siguiente || 1);
+      db.perfil.siguiente = (db.perfil.siguiente || 1) + 1;
+      c.cliente = Object.fromEntries(CAMPOS_CLIENTE.map((f) => [f, k[f] || '']));
+      c.clienteId = k.id;
+      db.cotizaciones.push(c); guardar();
+      location.hash = `#/cotizaciones/${c.id}`;
+    }
+    if (b.id === 'cldel') {
+      if (!confirmar) { confirmar = true; b.textContent = 'Toca de nuevo para eliminar'; setTimeout(() => { confirmar = false; if (b.isConnected) b.textContent = 'Eliminar cliente'; }, 4000); return; }
+      for (const c of db.cotizaciones) if (c.clienteId === k.id) delete c.clienteId;
+      db.clientes = db.clientes.filter((x) => x.id !== k.id); guardar();
+      location.hash = '#/clientes';
+    }
+  });
   render();
 }

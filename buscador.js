@@ -37,7 +37,7 @@ export function construir(data) {
   return { docs, df, avg, titulos: data.titulos };
 }
 
-export function buscar(idx, pregunta, k = 8) {
+export function buscar(idx, pregunta, k = 8, soloPliego = null) {
   const q = tokens(pregunta);
   if (!q.length) return [];
   const terms = new Map();
@@ -52,6 +52,7 @@ export function buscar(idx, pregunta, k = 8) {
   const k1 = 1.4, b = 0.7;
   const res = [];
   for (const d of idx.docs) {
+    if (soloPliego && d.p !== soloPliego) continue;
     let s = 0; let hits = 0;
     for (const [t, w] of terms) {
       const f = d.tf.get(t);
@@ -105,23 +106,25 @@ const SUGERENCIAS = [
   '¿Qué enchufes se permiten en el baño?',
 ];
 
-export function vistaBuscador(app, setTitle) {
+export function vistaBuscador(app, setTitle, { q: q0 = '', pliego = null } = {}) {
   setTitle('Preguntas RIC');
   app.innerHTML = `<form class="calc" id="qf" autocomplete="off">
+      ${pliego ? `<p class="filtro">Buscando solo en <b>${pliego}</b> <button type="button" id="quitarp" class="link">Buscar en todos ›</button></p>` : ''}
       <label class="field"><span>Escribe tu pregunta</span><input id="q" type="search" enterkeyhint="search" placeholder="Ej: a qué altura del piso va la canalización"></label>
-      <div class="sug">${SUGERENCIAS.map((s) => `<button type="button" class="chip">${s}</button>`).join('')}</div>
+      ${pliego ? '' : `<div class="sug">${SUGERENCIAS.map((s) => `<button type="button" class="chip">${s}</button>`).join('')}</div>`}
     </form>
     <section id="qres"><p class="note">Busca en el texto de los 19 pliegos RIC y la instrucción RGR N°06 que cargaste. Muestra los puntos que responden tu pregunta, con su número para que lo cites. Funciona sin internet.</p></section>`;
   const input = app.querySelector('#q');
   const out = app.querySelector('#qres');
+  input.value = q0;
   const run = async () => {
     const q = input.value.trim();
     if (!q) return;
     out.innerHTML = '<p class="placeholder">Buscando…</p>';
     let idx;
     try { idx = await cargarIndice(); } catch { out.innerHTML = '<p class="warn">No se pudo cargar el texto de los pliegos. Abre la app con internet una vez para guardarlo.</p>'; return; }
-    const r = buscar(idx, q);
-    if (!r.length) { out.innerHTML = '<p class="placeholder">No encontré puntos que coincidan. Prueba con otras palabras, por ejemplo "altura", "ducto", "diferencial".</p>'; return; }
+    const r = buscar(idx, q, pliego ? 15 : 8, pliego);
+    if (!r.length) { out.innerHTML = `<p class="placeholder">No encontré puntos que coincidan${pliego ? ` en ${pliego}` : ''}. Prueba con otras palabras, por ejemplo "altura", "ducto", "diferencial".</p>`; return; }
     out.innerHTML = r.map((x, i) => `<article class="result hit">
         <div class="hit-h"><b>${x.pliego}${x.punto ? `, punto ${x.punto}` : ''}</b><small>${x.titulo || ''}</small></div>
         <p class="hit-t" data-i="${i}">${resaltar(x.texto, x.terms)}</p>
@@ -133,5 +136,8 @@ export function vistaBuscador(app, setTitle) {
   app.querySelector('#qf').addEventListener('submit', (e) => { e.preventDefault(); input.blur(); run(); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); run(); } });
   app.querySelectorAll('.chip').forEach((b) => { b.onclick = () => { input.value = b.textContent; run(); }; });
+  const quitar = app.querySelector('#quitarp');
+  if (quitar) quitar.onclick = () => { location.hash = `#/preguntas${input.value.trim() ? `?q=${encodeURIComponent(input.value.trim())}` : ''}`; };
   cargarIndice().catch(() => {});
+  if (q0) run(); else if (pliego) input.focus();
 }

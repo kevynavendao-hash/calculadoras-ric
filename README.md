@@ -45,6 +45,30 @@ Para viviendas y locales, *Nueva instalación › Abrir en Memoria de cálculo* 
 
 Trae un ejemplo con los datos de un taller metalmecánico y genera la memoria en PDF. Lógica en `memoria.js`, interfaz en `memoria-ui.js`, PDF en `pdf-memoria.js`.
 
+## Fotovoltaica (RGR N°02/2024)
+
+- **Paneles según consumo:** kWp = consumo anual · cobertura / (HSP · 365 · PR), con horas sol pico referenciales por ciudad (o las del Explorador Solar).
+- **Ángulo de los paneles:** óptimo anual 3,7 + 0,69 · |latitud|, más las variantes de invierno y verano, orientados al norte.
+- **Caída de tensión DC:** 2 · L · I · ρ / S, menor a 1,5 % en CC (3 % en CA hasta el empalme), conductor para 1,25 · Isc y mínimo 2,5 mm².
+- **Protecciones DC:** fusible gPV entre 1,25 · Isc y la corriente inversa del módulo; se puede omitir con hasta dos strings por MPPT si su suma no supera la corriente inversa ni la del cable. Voc máxima corregida por la temperatura mínima, seccionador bajo carga y DPS tipo 2.
+- **Inversor:** relación kWp / kW, Voc en frío contra la tensión máxima, Vmp en calor y en frío contra el rango MPPT, corriente por MPPT y rango de módulos en serie. Recuerda el AFCI exigido desde 2026.
+
+Lógica en `fv.js`.
+
+## Aire acondicionado
+
+Carga referencial en BTU/h por m² según el sol (500, 600 o 700), corregida por altura, personas y equipos; equipo comercial, potencia eléctrica según EER, corriente, y las exigencias del RIC N°07 sección 7 (circuito exclusivo, 1,25 · I, mínimo 2,5 mm², termomagnético y diferencial).
+
+## Referencias rápidas
+
+Grado IP (RIC N°04 anexo 4.1) con los lugares donde los pliegos exigen cada grado, colores de conductores (RIC N°04 5.30 a 5.33, comparado con el código IEC importado), tabla AWG vs mm² (RIC N°04 tabla 4.1) y diámetros de tuberías en pulgadas y milímetros. Datos en `referencias.js`.
+
+## Biblioteca, clientes e historial
+
+- **Biblioteca:** los 19 pliegos RIC y las 6 instrucciones RGR con enlace al PDF oficial de la SEC, búsqueda por tema y cantidad de puntos del texto que responden la búsqueda (abre *Preguntas RIC* filtrado por pliego). En `biblioteca.js`.
+- **Clientes:** lista de clientes con contacto (llamar, WhatsApp, correo), notas y sus cotizaciones; se agregan desde una cotización o se importan de las existentes, y desde un cliente se crea una cotización nueva.
+- **Historial:** cada calculadora tiene *Guardar en historial*; el botón 🕘 de arriba muestra los cálculos guardados y los abre con los mismos datos. En `historial.js`.
+
 ## Cotizaciones
 
 Cotizaciones para trabajos domiciliarios, mantenciones y proyectos: datos del instalador (con logo y licencia SEC) y del cliente con validación de RUT, ítems de materiales, mano de obra y otros, descuento, factura con IVA 19% o boleta de honorarios con retención, condiciones, historial con estados, lista de precios propia, plantillas, importación de materiales desde "Nueva instalación" y PDF profesional (jsPDF, licencia MIT, en `vendor/`) para descargar o compartir por WhatsApp. Los datos se guardan solo en el teléfono (localStorage).
@@ -59,7 +83,7 @@ Buscador sin conexión sobre el texto de los pliegos (`ric-index.json`, generado
 
 | Calculadora | Fuente |
 |---|---|
-| Corriente y potencia (mono/trifásico) | Fórmulas generales |
+| Corriente, potencia y tensión (mono/trifásico) | Fórmulas generales |
 | Ley de Ohm | Fórmulas generales |
 | Caída de tensión (3% y 5%) | RIC N°03, 5.1.3 |
 | Sección de conductor (capacidad + caída + mínimos + conductor de protección) | RIC N°04 tablas 4.4, 4.6, 4.7; RIC N°03 5.1.2; RIC N°06 anexo 6.7 |
@@ -70,6 +94,7 @@ Buscador sin conexión sobre el texto de los pliegos (`ric-index.json`, generado
 | Motores | RIC N°07 5.4.11, 5.5, tabla 7.1, 5.6.1.2 |
 | Ducto y llenado | RIC N°04 tablas 4.17, 4.19 y 4.21 |
 | Resistencia de aislamiento | RIC N°19 tabla 19.1 |
+| Conductor vs protección (Ib ≤ In ≤ Ic) | RIC N°10 5.1.3.4; RIC N°03 5.2.2; RIC N°04 tablas 4.4, 4.6 y 4.7 |
 
 ## Uso local
 

@@ -237,3 +237,24 @@ export function dimensionarDucto(cables, { subterraneo = false } = {}) {
   }
   return { d, n, metodo, area };
 }
+
+// ---------- Climatización (estimación de carga y circuito, RIC N°07 sección 7) ----------
+// Carga de enfriamiento referencial: BTU/h por m² según exposición al sol (incluye 2 personas),
+// corregida por altura sobre 2,5 m, más 600 BTU/h por persona adicional y el calor de los equipos.
+export const BTU_M2 = { bajo: 500, normal: 600, alto: 700 };
+export const EQUIPOS_AA = [9000, 12000, 18000, 24000, 30000, 36000, 48000, 60000];
+export const BTU_POR_W = 3.412;
+export function climatizacion({ area, alto = 2.5, sol = 'normal', personas = 2, equiposW = 0, eer = 3.2, V = 220, fp = 0.95, sistema = 'mono' }) {
+  const base = area * (BTU_M2[sol] ?? 600) * Math.max(1, alto / 2.5);
+  const pers = Math.max(0, personas - 2) * 600;
+  const equipos = equiposW * BTU_POR_W;
+  const BTU = base + pers + equipos;
+  const equipo = EQUIPOS_AA.find((x) => x >= BTU - 1e-9) ?? null;
+  const cap = equipo ?? BTU;
+  const Wfrio = cap / BTU_POR_W;
+  const Pel = Wfrio / eer;
+  const I = corrienteDesdePotencia({ P: Pel, V, fp, sistema });
+  const Idis = 1.25 * I; // RIC N°07, 7.3.4
+  const In = PROTECCIONES.find((x) => x >= Idis) ?? null;
+  return { base, pers, equipos, BTU, equipo, Wfrio, kcal: cap * 0.252, TR: cap / 12000, Pel, I, Idis, In, Smin: 2.5 };
+}

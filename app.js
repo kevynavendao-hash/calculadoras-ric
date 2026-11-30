@@ -6,6 +6,11 @@ import { vistaMemoria } from './memoria-ui.js';
 import { guiaMedicion, NOTA_RIC_MEDICION } from './medicion.js';
 import { rutaCotizaciones, destinoAtras } from './cotizaciones.js';
 import { esNativo, iniciarNativo, versionNueva, abrirExterno, APK_URL } from './nativo.js';
+import * as FV from './fv.js';
+import * as REF from './referencias.js';
+import { vistaBiblioteca } from './biblioteca.js';
+import { vistaHistorial, guardarEnHistorial, detalleDatos } from './historial.js';
+import { rutaClientes } from './cotizaciones.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -21,18 +26,19 @@ const ok = (b, si = 'Cumple', no = 'No cumple') => `<span class="badge ${b ? 'ok
 const ref = (t) => `<p class="ref">📘 ${t}</p>`;
 
 // ---------- Definición de campos ----------
+const TEMPS_MIN = [15, 10, 5, 2, 0, -2, -5, -8, -10, -12, -15, -20, -25].map((x) => [String(x), `${String(x).replace('-', '−')} °C`]);
 const sistemaField = { id: 'sistema', label: 'Sistema', type: 'seg', options: [['mono', 'Monofásico'], ['tri', 'Trifásico']], def: 'mono' };
 const opts = (obj) => Object.entries(obj).map(([k, v]) => [k, typeof v === 'string' ? v : v.nombre]);
 
 const CALCS = [
   {
-    id: 'basicos', icon: '⚡', titulo: 'Corriente y potencia', sub: 'Mono y trifásico',
+    id: 'basicos', icon: '⚡', titulo: 'Corriente y potencia', sub: 'A ↔ kW ↔ V, mono y trifásico',
     fields: [
       sistemaField,
-      { id: 'modo', label: 'Calcular', type: 'seg', options: [['I', 'Corriente'], ['P', 'Potencia']], def: 'I' },
-      { id: 'V', label: 'Tensión (V)', hint: 'Mono: fase-neutro (220). Tri: entre fases (380).', def: '220' },
-      { id: 'P', label: 'Potencia activa (W)', show: (v) => v.modo === 'I' },
-      { id: 'I', label: 'Corriente (A)', show: (v) => v.modo === 'P' },
+      { id: 'modo', label: 'Calcular', type: 'seg', options: [['I', 'Corriente'], ['P', 'Potencia'], ['V', 'Tensión']], def: 'I' },
+      { id: 'V', label: 'Tensión (V)', hint: 'Mono: fase-neutro (220). Tri: entre fases (380).', def: '220', show: (v) => v.modo !== 'V' },
+      { id: 'P', label: 'Potencia activa (W)', show: (v) => v.modo !== 'P' },
+      { id: 'I', label: 'Corriente (A)', show: (v) => v.modo !== 'I' },
       { id: 'fp', label: 'Factor de potencia (cos φ)', def: '1' },
     ],
     ejemplo: { sistema: 'tri', modo: 'I', V: '380', P: '15000', fp: '0,9' },
@@ -43,6 +49,13 @@ const CALCS = [
         const I = C.corrienteDesdePotencia(v);
         const formula = v.sistema === 'tri' ? 'I = P / (√3 · V · cos φ)' : 'I = P / (V · cos φ)';
         return `<div class="big">${fmt(I)} A</div><p class="formula">${formula}</p>
+          <p>Potencia aparente: ${fmt(v.P / v.fp / 1000)} kVA</p>`;
+      }
+      if (v.modo === 'V') {
+        if (!v.P || !v.I || !v.fp) return null;
+        const V = v.sistema === 'tri' ? v.P / (C.SQRT3 * v.I * v.fp) : v.P / (v.I * v.fp);
+        const formula = v.sistema === 'tri' ? 'V = P / (√3 · I · cos φ)' : 'V = P / (I · cos φ)';
+        return `<div class="big">${fmt(V, 1)} V</div><p class="formula">${formula}</p>
           <p>Potencia aparente: ${fmt(v.P / v.fp / 1000)} kVA</p>`;
       }
       if (!v.V || !v.I || !v.fp) return null;
@@ -348,8 +361,298 @@ const CALCS = [
         <p class="note">Mide con los aparatos desconectados, entre conductores activos y entre cada uno y tierra.</p>
         ${ref('RIC N°19, punto 7.3 y tabla 19.1.')}`;
     },
+  },  {
+    id: 'cableprot', icon: '🔗', titulo: 'Conductor vs protección', sub: 'RIC N°10 · Ib ≤ In ≤ Ic',
+    fields: [
+      { id: 'tipo', label: 'Tipo de cable', type: 'select', options: opts(D.TIPOS_CABLE), def: '70' },
+      { id: 'metodo', label: 'Método de instalación', type: 'select', options: (v) => Object.keys(D.AMPACIDAD[v.tipo || 70]).map((k) => [k, D.METODOS[k]]), def: 'B1' },
+      { id: 'S', label: 'Sección del conductor (mm²)', type: 'select', options: D.SECCIONES.map((s) => [String(s), secLabel(s)]), def: '2.5' },
+      { id: 'temp', label: 'Temperatura ambiente (°C)', def: '30' },
+      { id: 'nConductores', label: 'Conductores activos en el ducto', hint: 'El neutro de un circuito trifásico y la tierra no se cuentan.', def: '2' },
+      { id: 'In', label: 'Protección (A)', type: 'select', options: D.PROTECCIONES.map((x) => [String(x), `${x} A`]), def: '16' },
+      { id: 'Ib', label: 'Corriente de diseño Ib (A), opcional', hint: 'Corriente que consume el circuito.' },
+    ],
+    ejemplo: { tipo: '70', metodo: 'B1', S: '2.5', temp: '35', nConductores: '6', In: '20', Ib: '14' },
+    ejemploTxt: 'Dos circuitos de enchufes en el mismo tubo (6 conductores activos), 2,5 mm² con automático de 20 A, a 35 °C.',
+    calc(v) {
+      if (!v.S || !v.In) return null;
+      const S = Number(v.S);
+      const cap = C.capacidadCorregida({ S, tipo: Number(v.tipo), metodo: v.metodo, temp: v.temp ?? 30, nConductores: v.nConductores || 2 });
+      if (!cap) return '<p class="warn">La tabla 4.4 no tiene esa sección para este método o temperatura.</p>';
+      const maxIn = [...D.PROTECCIONES].reverse().find((x) => x <= cap.Ic + 1e-9) ?? null;
+      const minS = D.SECCIONES.find((s) => { const c = C.capacidadCorregida({ S: s, tipo: Number(v.tipo), metodo: v.metodo, temp: v.temp ?? 30, nConductores: v.nConductores || 2 }); return c && c.Ic >= v.In; }) ?? null;
+      const okCable = v.In <= cap.Ic + 1e-9;
+      const okIb = v.Ib == null ? null : v.Ib <= v.In;
+      return `<div class="big">${okCable && okIb !== false ? 'Bien coordinado' : 'No coordina'} ${ok(okCable && okIb !== false, 'Cumple', 'Revisar')}</div>
+        <table class="kv"><tr><td>Capacidad del conductor Ic</td><td>${fmt(cap.Ic)} A</td></tr>
+        <tr><td>It tabla 4.4 · fn · ft</td><td>${fmt(cap.It)} A · ${fmt(cap.fn)} · ${fmt(cap.ft)}</td></tr>
+        <tr><td>In ${fmt(v.In)} A ≤ Ic</td><td>${ok(okCable)}</td></tr>
+        ${okIb == null ? '' : `<tr><td>Ib ${fmt(v.Ib)} A ≤ In</td><td>${ok(okIb)}</td></tr>`}
+        <tr><td>Protección máxima para este conductor</td><td>${maxIn ? `${maxIn} A` : 'Ninguna de la serie'}</td></tr>
+        <tr><td>Sección mínima para ${fmt(v.In)} A</td><td>${minS ? secLabel(minS) : 'Sobre 300 mm²'}</td></tr></table>
+        <p class="formula">Ib ≤ In ≤ Ic, con Ic = It · fn · ft</p>
+        ${!okCable ? `<p class="warn">El automático de ${fmt(v.In)} A deja al conductor sin protección contra sobrecarga. Baja a ${maxIn ? `${maxIn} A` : 'una protección menor'} o sube la sección${minS ? ` a ${secLabel(minS)}` : ''}.</p>` : ''}
+        ${ref('RIC N°10, 5.1.3.4 (la protección debe ser adecuada a la capacidad del conductor). RIC N°03, 5.2.2. RIC N°04, tablas 4.4, 4.6 y 4.7.')}`;
+    },
+  },
+  {
+    id: 'fv-paneles', grupo: 'fv', icon: '🔆', titulo: 'Paneles según consumo', sub: 'kWh/mes → kWp y N° de paneles',
+    fields: [
+      { id: 'kWhMes', label: 'Consumo mensual promedio (kWh)', hint: 'Promedio de las boletas de los últimos 12 meses.' },
+      { id: 'ciudad', label: 'Ciudad', type: 'select', options: FV.CIUDADES.map((c) => [c[0], `${c[0]} · ${fmt(c[2], 1)} HSP`]), def: 'Santiago' },
+      { id: 'hsp', label: 'Horas sol pico (kWh/m²·día), opcional', hint: 'Vacío usa el valor referencial de la ciudad (plano horizontal). Para el proyecto usa el del Explorador Solar del Ministerio de Energía.' },
+      { id: 'Wp', label: 'Potencia de cada panel (Wp)', def: '550' },
+      { id: 'pr', label: 'Rendimiento global PR (%)', hint: 'Pérdidas por temperatura, cables, inversor y suciedad. Entre 75 y 85 % es lo habitual.', def: '80' },
+      { id: 'cobertura', label: 'Parte del consumo a cubrir (%)', def: '100' },
+      { id: 'areaPanel', label: 'Área de un panel (m²)', hint: 'Un panel de 550 W mide cerca de 2,28 × 1,13 m.', def: '2,6' },
+    ],
+    ejemplo: { kWhMes: '350', ciudad: 'Santiago', Wp: '550', pr: '80', cobertura: '100', areaPanel: '2,6' },
+    ejemploTxt: 'Casa en Santiago que gasta 350 kWh al mes, con paneles de 550 W.',
+    calc(v) {
+      if (!v.kWhMes || !v.Wp) return null;
+      const c = FV.ciudad(v.ciudad);
+      const hsp = v.hsp || c?.[2];
+      if (!hsp) return null;
+      const r = FV.dimensionarPaneles({ kWhMes: v.kWhMes, hsp, pr: (v.pr || 80) / 100, Wp: v.Wp, cobertura: v.cobertura ?? 100, areaPanel: v.areaPanel || 2.6 });
+      return `<div class="big">${r.n} paneles · ${fmt(r.kWp, 2)} kWp</div>
+        <table class="kv"><tr><td>Consumo a cubrir</td><td>${fmt(r.Eanual, 0)} kWh/año</td></tr>
+        <tr><td>Potencia necesaria</td><td>${fmt(r.kWpNec, 2)} kWp</td></tr>
+        <tr><td>Horas sol pico usadas</td><td>${fmt(hsp, 1)} kWh/m²·día${v.hsp ? '' : ` (${v.ciudad})`}</td></tr>
+        <tr><td>Generación estimada</td><td>${fmt(r.prodAnual, 0)} kWh/año · ${fmt(r.prodMes, 0)} kWh/mes</td></tr>
+        <tr><td>Cubre del consumo</td><td>${fmt(r.cubre, 0)} %</td></tr>
+        <tr><td>Superficie de paneles</td><td>${fmt(r.area, 1)} m² (más pasillos y separaciones)</td></tr>
+        <tr><td>Inversor orientativo</td><td>${fmt(r.kWp / 1.25, 1)} a ${fmt(r.kWp, 1)} kW</td></tr></table>
+        <p class="formula">kWp = consumo anual / (HSP · 365 · PR)</p>
+        <p class="note">La generación cambia mucho entre verano e invierno: en invierno puede bajar a la mitad. Verifica el inversor con la calculadora de inversor.</p>
+        ${ref('Estimación de prefactibilidad. La instalación se diseña según la RGR N°02/2024 y se declara con el TE4 (RGR N°01/2024).')}`;
+    },
+  },
+  {
+    id: 'fv-angulo', grupo: 'fv', icon: '📐', titulo: 'Ángulo de los paneles', sub: 'Inclinación según latitud',
+    fields: [
+      { id: 'ciudad', label: 'Ciudad', type: 'select', options: [...FV.CIUDADES.map((c) => [c[0], `${c[0]} · ${fmt(c[1], 1)}° S`]), ['otra', 'Otra (ingresar latitud)']], def: 'Santiago' },
+      { id: 'lat', label: 'Latitud (° sur)', hint: 'Por ejemplo 33,45 para Santiago. Está en Google Maps al tocar el lugar.', show: (v) => v.ciudad === 'otra' },
+    ],
+    ejemplo: { ciudad: 'Concepción' }, ejemploTxt: 'Paneles en Concepción.',
+    calc(v) {
+      const lat = v.ciudad === 'otra' ? v.lat : FV.ciudad(v.ciudad)?.[1];
+      if (!lat) return null;
+      const r = FV.anguloOptimo(lat);
+      return `<div class="big">${fmt(r.anual, 0)}° hacia el norte</div>
+        <table class="kv"><tr><td>Latitud</td><td>${fmt(Math.abs(lat), 2)}° S</td></tr>
+        <tr><td>Óptimo para todo el año</td><td>${fmt(r.anual, 0)}°</td></tr>
+        <tr><td>Para producir más en invierno</td><td>${fmt(r.invierno, 0)}°</td></tr>
+        <tr><td>Para producir más en verano</td><td>${fmt(r.verano, 0)}°</td></tr>
+        <tr><td>Orientación</td><td>Norte geográfico (azimut 0°)</td></tr></table>
+        <p class="formula">β óptimo anual ≈ 3,7 + 0,69 · |latitud|</p>
+        <p class="note">En techos se suele usar la pendiente del techo si está cerca del óptimo: unos grados de diferencia cambian poco la generación anual. Con menos de 10° el agua lava peor los paneles y se ensucian más.</p>
+        ${ref('Fórmula de Lorenzo para el ángulo de máxima captación anual. La estructura y su fijación deben cumplir la RGR N°02/2024.')}`;
+    },
+  },
+  {
+    id: 'fv-caida', grupo: 'fv', icon: '〰️', titulo: 'Caída de tensión DC', sub: 'RGR N°02 · menor a 1,5 %',
+    fields: [
+      { id: 'Ns', label: 'Módulos en serie por string', def: '10' },
+      { id: 'Vmp', label: 'Vmp del módulo (V)', def: '41,9' },
+      { id: 'Imp', label: 'Imp del módulo (A)', def: '13,13' },
+      { id: 'Isc', label: 'Isc del módulo (A)', def: '14' },
+      { id: 'Np', label: 'Strings que van por este cable', hint: '1 para el cable de un string. Más si es el cable que junta varios strings.', def: '1' },
+      { id: 'L', label: 'Largo del tramo (m)', hint: 'Distancia de ida, la fórmula ya considera el retorno.' },
+      { id: 'S', label: 'Sección del cable solar (mm²)', type: 'select', options: FV.SECCIONES_FV.map((s) => [String(s), `${fmt(s)} mm²`]), def: '4' },
+      { id: 'rho', label: 'Resistividad del cobre', type: 'select', options: [['0.0206', '0,0206 a 70 °C (techo al sol)'], ['0.0221', '0,0221 a 90 °C'], ['0.018', '0,018 Ω·mm²/m']], def: '0.0206' },
+    ],
+    ejemplo: { Ns: '10', Vmp: '41,9', Imp: '13,13', Isc: '14', Np: '1', L: '30', S: '4', rho: '0.0206' },
+    ejemploTxt: 'String de 10 paneles de 550 W, a 30 m del inversor, en cable solar de 4 mm².',
+    calc(v) {
+      if (!v.Ns || !v.Vmp || !v.Imp || !v.L || !v.S) return null;
+      const r = FV.tramoDC({ Ns: v.Ns, Vmp: v.Vmp, Imp: v.Imp, Isc: v.Isc || v.Imp, Np: v.Np || 1, L: v.L, S: Number(v.S), rho: Number(v.rho) || 0.0206 });
+      return `<div class="big">${fmt(r.pct)} % ${ok(r.cumple)}</div>
+        <table class="kv"><tr><td>Tensión del string (Vmp)</td><td>${fmt(r.V, 1)} V</td></tr>
+        <tr><td>Corriente (Imp)</td><td>${fmt(r.I)} A</td></tr>
+        <tr><td>Caída ΔV</td><td>${fmt(r.dV)} V · pierde ${fmt(r.Pperd, 0)} W</td></tr>
+        <tr><td>Límite en CC</td><td>menor a ${fmt(FV.CAIDA_DC_MAX, 1)} %</td></tr>
+        <tr><td>Corriente de diseño 1,25 · Isc</td><td>${fmt(r.Idis)} A</td></tr>
+        <tr><td>Capacidad del cable (referencial)</td><td>${r.Iz ? `${r.Iz} A ${ok(r.cumpleI)}` : '–'}</td></tr>
+        <tr><td>Sección mínima por caída y corriente</td><td>${r.nec.S ? `${fmt(r.nec.S)} mm²` : 'Sobre 120 mm²'}</td></tr></table>
+        <p class="formula">ΔV = 2 · L · I · ρ / S · % = ΔV / (Ns · Vmp)</p>
+        <p class="note">Capacidad de cable solar H1Z2Z2-K unipolar al aire a 60 °C (EN 50618). Agrupado o en ducto es menor: revisa la ficha del fabricante. Del inversor al empalme, en CA, la caída debe ser menor a 3 % (usa la calculadora de caída de tensión).</p>
+        ${ref('RGR N°02/2024: caída en CC menor a 1,5 %, conductores para 1,25 veces la corriente máxima del circuito, mínimo 2,5 mm² (tierra 4 mm²) y cobre estañado de 1,8 kV CC.')}`;
+    },
+  },
+  {
+    id: 'fv-prot', grupo: 'fv', icon: '🧯', titulo: 'Protecciones DC', sub: 'Fusibles y seccionador por string',
+    fields: [
+      { id: 'Isc', label: 'Isc del módulo (A)', def: '14' },
+      { id: 'Voc', label: 'Voc del módulo (V)', def: '49,6' },
+      { id: 'Ns', label: 'Módulos en serie por string', def: '10' },
+      { id: 'Np', label: 'Strings en paralelo por entrada MPPT o caja', def: '1' },
+      { id: 'Irev', label: 'Corriente inversa máxima del módulo (A)', hint: 'En la ficha aparece como "Maximum series fuse rating".', def: '25' },
+      { id: 'coefVoc', label: 'Coeficiente de temperatura de Voc (−%/°C)', hint: 'En la ficha, "Temperature coefficient of Voc". Escríbelo sin el signo. Típico 0,25 a 0,30.', def: '0,28' },
+      { id: 'Tmin', label: 'Temperatura mínima del lugar (°C)', type: 'select', options: TEMPS_MIN, def: '-5', hint: 'La mínima histórica. En el altiplano y en la Patagonia baja de −10 °C.' },
+      { id: 'S', label: 'Sección del cable de cada string (mm²)', type: 'select', options: FV.SECCIONES_FV.map((s) => [String(s), `${fmt(s)} mm²`]), def: '4' },
+    ],
+    ejemplo: { Isc: '14', Voc: '49,6', Ns: '10', Np: '3', Irev: '25', coefVoc: '0,27', Tmin: '-5', S: '4' },
+    ejemploTxt: 'Tres strings de 10 paneles en paralelo en una caja de conexión.',
+    calc(v) {
+      if (!v.Isc || !v.Voc || !v.Ns) return null;
+      const r = FV.proteccionesDC({ Isc: v.Isc, Voc: v.Voc, Ns: v.Ns, Np: v.Np || 1, coefVoc: -Math.abs(v.coefVoc ?? 0.28), Tmin: v.Tmin ?? -5, Irev: v.Irev || 20, S: Number(v.S) });
+      return `<div class="big">${r.requiereFusibles ? 'Fusible gPV por string' : 'Fusibles no obligatorios'}</div>
+        <table class="kv"><tr><td>Voc máxima del string a ${fmt(v.Tmin ?? -5)} °C</td><td>${fmt(r.VocMax, 0)} V</td></tr>
+        <tr><td>Strings en paralelo</td><td>${fmt(v.Np || 1)} · suman ${fmt(r.suma, 1)} A</td></tr>
+        <tr><td>Fusible: mínimo 1,25 · Isc</td><td>${fmt(r.fusibleMin, 1)} A → ${r.fusible ?? '–'} A gPV ${ok(r.fusibleOk, 'Cumple', 'Supera Irev')}</td></tr>
+        <tr><td>Fusible: máximo (corriente inversa)</td><td>${fmt(v.Irev || 20)} A</td></tr>
+        <tr><td>Tensión del fusible y portafusible</td><td>${r.tensionFusible ? `${r.tensionFusible} V CC o más` : 'Sobre 1.500 V'}</td></tr>
+        <tr><td>Seccionador bajo carga (1,25 · Isc total)</td><td>${fmt(r.Isecc, 1)} A → ${r.seccionador ?? '–'} A, ${fmt(r.VocMax, 0)} V CC o más</td></tr>
+        <tr><td>Descargador (DPS) tipo 2 en CC</td><td>Ucpv ≥ ${fmt(r.VocMax, 0)} V</td></tr>
+        <tr><td>Cable de cada string</td><td>≥ ${fmt(r.Icable, 1)} A</td></tr>
+        ${(v.Np || 1) > 1 ? `<tr><td>Cable que junta los strings</td><td>≥ ${fmt(r.IcableArreglo, 1)} A</td></tr>` : ''}</table>
+        <p class="note">${r.requiereFusibles
+          ? `Con ${fmt(v.Np || 1)} strings en paralelo, la corriente inversa de los demás puede dañar un string con falla. Pon un fusible gPV (IEC 60269-6) en cada string.`
+          : 'Con hasta dos strings por entrada MPPT conectados directo al inversor, y si su suma no supera la corriente inversa del módulo ni la capacidad del cable, se pueden omitir los fusibles.'}
+          El seccionador debe ser para CC (IEC 60947-3) y capaz de cortar el arco. En inversores string se acepta el seccionador que trae el inversor.</p>
+        ${ref('RGR N°02/2024: protecciones contra corriente inversa, dispositivos de sobrecorriente en CC (≥ 1,25 · corriente máxima del string, ≤ corriente inversa del módulo, gPV) y caja de conexión con seccionador bajo carga y DPS tipo 2.')}`;
+    },
+  },
+  {
+    id: 'fv-inversor', grupo: 'fv', icon: '🔌', titulo: 'Inversor', sub: 'Sobredimensionamiento, Voc y MPPT',
+    fields: [
+      { id: 'Wp', label: 'Potencia del módulo (Wp)', def: '550' },
+      { id: 'Voc', label: 'Voc del módulo (V)', def: '49,6' },
+      { id: 'Vmp', label: 'Vmp del módulo (V)', def: '41,9' },
+      { id: 'Isc', label: 'Isc del módulo (A)', def: '14' },
+      { id: 'coefVoc', label: 'Coeficiente de temperatura de Voc (−%/°C)', hint: 'Escríbelo sin el signo. Típico 0,25 a 0,30.', def: '0,28' },
+      { id: 'coefP', label: 'Coeficiente de temperatura de Pmáx (−%/°C)', hint: 'Sin el signo. Se usa para estimar Vmp con temperatura. Típico 0,30 a 0,40.', def: '0,35' },
+      { id: 'Tmin', label: 'Temperatura mínima del lugar (°C)', type: 'select', options: TEMPS_MIN, def: '-5' },
+      { id: 'Tcel', label: 'Temperatura máxima de celda (°C)', type: 'select', options: [60, 65, 70, 75, 80].map((t) => [String(t), `${t} °C`]), def: '70', hint: 'En verano la celda llega a 65-75 °C.' },
+      { id: 'Ns', label: 'Módulos en serie por string' },
+      { id: 'Np', label: 'Strings por entrada MPPT', def: '1' },
+      { id: 'nMppt', label: 'Entradas MPPT usadas', def: '1' },
+      { id: 'Pac', label: 'Potencia nominal del inversor (kW CA)' },
+      { id: 'Vmax', label: 'Tensión máxima de entrada CC (V)', def: '600' },
+      { id: 'mpptMin', label: 'Rango MPPT mínimo (V)' },
+      { id: 'mpptMax', label: 'Rango MPPT máximo (V)' },
+      { id: 'ImaxMppt', label: 'Corriente máxima por entrada MPPT (A)', hint: 'En la ficha del inversor. Algunos indican también la corriente de cortocircuito máxima.' },
+    ],
+    ejemplo: { Wp: '550', Voc: '49,6', Vmp: '41,9', Isc: '14', coefVoc: '0,27', coefP: '0,35', Tmin: '-5', Tcel: '70', Ns: '6', Np: '1', nMppt: '2', Pac: '6', Vmax: '600', mpptMin: '90', mpptMax: '560', ImaxMppt: '16' },
+    ejemploTxt: '12 paneles de 550 W en dos strings de 6, inversor de 6 kW con dos MPPT.',
+    calc(v) {
+      if (!v.Wp || !v.Voc || !v.Vmp || !v.Isc || !v.Ns || !v.Pac || !v.Vmax || !v.mpptMin || !v.mpptMax) return null;
+      const r = FV.verificarInversor({ ...v, coefVoc: -Math.abs(v.coefVoc ?? 0.28), coefP: -Math.abs(v.coefP ?? 0.35), Tmin: v.Tmin ?? -5, Tcel: v.Tcel ?? 70, Np: v.Np || 1, nMppt: v.nMppt || 1 });
+      const rat = r.ratio < 0.9 ? 'Inversor grande para los paneles' : r.ratio > 1.35 ? 'Muchos paneles para el inversor: habrá recorte en las horas de más sol' : 'Dentro de lo habitual (1,0 a 1,3)';
+      return `<div class="big">${r.cumple ? 'Compatible' : 'No compatible'} ${ok(r.cumple)}</div>
+        <table class="kv"><tr><td>Paneles</td><td>${r.n} · ${fmt(r.Pdc, 2)} kWp</td></tr>
+        <tr><td>Relación kWp / kW del inversor</td><td>${fmt(r.ratio, 2)} ${ok(r.ok.ratio, 'Bien', 'Revisar')}</td></tr>
+        <tr><td>Voc en frío (${fmt(v.Tmin ?? -5)} °C) ≤ ${fmt(v.Vmax)} V</td><td>${fmt(r.VocFrio, 0)} V ${ok(r.ok.vmax)}</td></tr>
+        <tr><td>Vmp en calor (${fmt(v.Tcel ?? 70)} °C) ≥ ${fmt(v.mpptMin)} V</td><td>${fmt(r.VmpCalor, 0)} V ${ok(r.ok.mpptMin)}</td></tr>
+        <tr><td>Vmp en frío ≤ ${fmt(v.mpptMax)} V</td><td>${fmt(r.VmpFrio, 0)} V ${ok(r.ok.mpptMax)}</td></tr>
+        ${r.ok.corriente == null ? '' : `<tr><td>Corriente por MPPT ≤ ${fmt(v.ImaxMppt)} A</td><td>${fmt(r.Ient, 1)} A ${ok(r.ok.corriente)}</td></tr>`}
+        <tr><td>Módulos en serie posibles</td><td>${r.NsMin <= r.NsMax ? `de ${r.NsMin} a ${r.NsMax}` : 'Ninguno: cambia de inversor'}</td></tr></table>
+        <p class="note">${rat}. Revisa también la potencia CC máxima que admite el inversor en su ficha. Desde el 1 de enero de 2026 la SEC solo acepta en el TE4 inversores con protección contra arco eléctrico (AFCI, IEC 63027 o UL 1699B), o un AFCI externo como proyecto especial.</p>
+        <p class="formula">V(T) = V · (1 + coef · (T − 25) / 100)</p>
+        ${ref('RGR N°02/2024: tensión de los equipos igual o superior a la tensión máxima del sistema fotovoltaico, y AFCI en inversores.')}`;
+    },
+  },
+  {
+    id: 'clima', grupo: 'clima', icon: '❄️', titulo: 'Aire acondicionado', sub: 'BTU y potencia eléctrica',
+    fields: [
+      { id: 'area', label: 'Superficie del recinto (m²)' },
+      { id: 'alto', label: 'Altura del cielo (m)', def: '2,5' },
+      { id: 'sol', label: 'Sol y aislación', type: 'seg', options: [['bajo', 'Sombra'], ['normal', 'Normal'], ['alto', 'Mucho sol']], def: 'normal' },
+      { id: 'personas', label: 'Personas habitualmente', def: '2' },
+      { id: 'equiposW', label: 'Equipos que generan calor (W)', hint: 'Computadores, TV, iluminación incandescente, cocina. 0 si no hay.', def: '0' },
+      { id: 'eer', label: 'Tipo de equipo', type: 'select', options: [['3.2', 'Inverter (EER ≈ 3,2)'], ['2.8', 'On/Off (EER ≈ 2,8)'], ['4', 'Inverter alta eficiencia (EER ≈ 4)']], def: '3.2' },
+      sistemaField,
+      { id: 'V', label: 'Tensión (V)', def: '220' },
+    ],
+    ejemplo: { area: '25', alto: '2,5', sol: 'alto', personas: '4', equiposW: '300', eer: '3.2', sistema: 'mono', V: '220' },
+    ejemploTxt: 'Living de 25 m² con mucho sol, 4 personas y un TV con computador (300 W).',
+    calc(v) {
+      if (!v.area || !v.V) return null;
+      const r = C.climatizacion({ area: v.area, alto: v.alto || 2.5, sol: v.sol, personas: v.personas ?? 2, equiposW: v.equiposW || 0, eer: Number(v.eer) || 3.2, V: v.V, sistema: v.sistema });
+      return `<div class="big">${r.equipo ? `${fmt(r.equipo, 0)} BTU/h` : 'Sobre 60.000 BTU/h'}</div>
+        <table class="kv"><tr><td>Carga estimada</td><td>${fmt(r.BTU, 0)} BTU/h</td></tr>
+        <tr><td>Equipo comercial</td><td>${r.equipo ? `${fmt(r.equipo, 0)} BTU/h · ${fmt(r.TR, 2)} TR` : 'Usa varios equipos o un sistema central'}</td></tr>
+        <tr><td>Capacidad de frío</td><td>${fmt(r.Wfrio / 1000, 2)} kW · ${fmt(r.kcal, 0)} kcal/h</td></tr>
+        <tr><td>Potencia eléctrica estimada</td><td>${fmt(r.Pel, 0)} W</td></tr>
+        <tr><td>Corriente estimada</td><td>${fmt(r.I, 1)} A</td></tr>
+        <tr><td>Conductor para 1,25 · I</td><td>${fmt(r.Idis, 1)} A, mínimo 2,5 mm²</td></tr>
+        <tr><td>Protección sugerida</td><td>${r.In ? `${r.In} A` : '–'} o la que indique la placa del equipo</td></tr></table>
+        <p class="formula">BTU/h = m² · (${C.BTU_M2[v.sol] ?? 600} BTU/m²) · altura/2,5 + 600 por persona sobre 2 + W de equipos · 3,412</p>
+        <ul><li>Circuito exclusivo de climatización, separado de alumbrado y enchufes (7.1.2).</li>
+          <li>Protección termomagnética y diferencial (7.4.5 y 7.6.5.4).</li>
+          <li>Equipos de más de 1 kW con interruptor incorporado o conectados desde un tablero de comando (7.2.8).</li>
+          <li>Conductor para al menos 1,25 veces la corriente del circuito y mínimo 2,5 mm² (7.3.4).</li></ul>
+        <p class="note">Es una estimación rápida para recintos residenciales y oficinas. Usa los datos de la placa del equipo (corriente y potencia) para el circuito definitivo.</p>
+        ${ref('RIC N°07, sección 7 (climatización).')}`;
+    },
+  },
+  {
+    id: 'ip', grupo: 'ref', icon: '☂️', titulo: 'Grado IP', sub: 'Polvo y agua · RIC N°04 anexo 4.1',
+    fields: [
+      { id: 'd1', label: 'Primera cifra: sólidos y polvo', type: 'select', options: [['X', 'X · no especificada'], ...Object.keys(REF.IP_SOLIDOS).map((k) => [k, `${k} · ${REF.IP_SOLIDOS[k].split(':')[0].split('.')[0]}`])], def: '4' },
+      { id: 'd2', label: 'Segunda cifra: agua', type: 'select', options: [['X', 'X · no especificada'], ...Object.keys(REF.IP_AGUA).map((k) => [k, `${k} · ${REF.IP_AGUA[k].split('(')[0].split('.')[0]}`])], def: '4' },
+    ],
+    ejemplo: { d1: '6', d2: '5' }, ejemploTxt: 'Foco LED marcado IP65.',
+    calc(v) {
+      const d1 = String(v.d1 ?? 'X'); const d2 = String(v.d2 ?? 'X');
+      const ip = `IP${d1}${d2}`;
+      const filas = REF.IP_EXIGENCIAS.map((e) => { const c = REF.cumpleIP(ip, e.ip); return `<tr><td>${e.donde}<small class="min"> · ${e.ref}</small></td><td><b>${e.ip}</b> ${c.revisar ? '<span class="badge warn">Revisar</span>' : ok(c.cumple, 'Sirve', 'No')}</td></tr>`; }).join('');
+      return `<div class="big">${ip}</div>
+        <table class="kv"><tr><td>Sólidos (${d1})</td><td>${d1 === 'X' ? 'No especificada' : REF.IP_SOLIDOS[d1]}</td></tr>
+        <tr><td>Agua (${d2})</td><td>${d2 === 'X' ? 'No especificada' : REF.IP_AGUA[d2]}</td></tr></table>
+        <h4>Dónde lo exigen los pliegos</h4>
+        <table class="kv ipx">${filas}</table>
+        <p class="note">Las cifras de agua 7 y 8 (inmersión) no incluyen por sí solas la protección contra chorros (5 y 6): el equipo debe venir marcado con ambas, por ejemplo IP65/IP67. ${REF.IP_LETRAS}</p>
+        ${ref('RIC N°04, anexo 4.1 (tablas A4.1.1 a A4.1.5).')}`;
+    },
   },
 ];
+
+// ---------- Referencias rápidas (tablas sin datos que ingresar) ----------
+const swatch = (css) => `<span class="sw" style="background:${css.length > 1 ? `repeating-linear-gradient(135deg, ${css[0]} 0 6px, ${css[1]} 6px 12px)` : css[0]}"></span>`;
+const REFS = [
+  {
+    id: 'colores', icon: '🎨', titulo: 'Colores de conductores', sub: 'Código RIC N°04 y el importado',
+    html: () => `<section class="result">
+      <h4>Código chileno (RIC N°04, 5.32)</h4>
+      <table class="kv colores">${REF.COLORES_RIC.map((c) => `<tr><td>${c.cond}</td><td>${swatch(c.css)} ${c.color}</td></tr>`).join('')}</table>
+      <p class="note">Es el mismo código que ya pedía la antigua NCh Elec 4/2003, así que no cambió con los pliegos RIC.</p>
+      <ul><li>Sobre 21 mm², si el cable solo viene en un color, se marca en los extremos y cada 5 m con pintura u otro método duradero (5.33).</li>
+        <li>El verde y el verde/amarillo se usan solo para el conductor de protección. No se permiten cables multiconductores con cubierta verde o verde/amarillo para otro fin (5.33).</li>
+        <li>Las canalizaciones eléctricas no pueden ser rojas, amarillas ni azules (5.30).</li></ul>
+      <h4>Código IEC 60445 (equipos y cables importados)</h4>
+      <table class="kv colores">${REF.COLORES_IEC.map((c) => `<tr><td>${c.cond}</td><td>${swatch(c.css)} ${c.color}</td></tr>`).join('')}</table>
+      <p class="warn">Ojo: en el código chileno el azul es fase 1, mientras que en el europeo el azul es neutro. Al conectar equipos importados, identifica cada conductor antes de energizar.</p>
+      ${ref('RIC N°04, puntos 5.30, 5.32 y 5.33.')}</section>`,
+  },
+  {
+    id: 'awg', icon: '📏', titulo: 'Tabla AWG vs mm²', sub: 'RIC N°04 · Tabla 4.1',
+    html: () => `<section class="result">
+      <table class="grid"><tr><th>AWG / kcmil</th><th>mm²</th><th>Métrica que la cubre</th><th>R máx. Ω/km</th></tr>
+      ${REF.AWG_MM2.map(([a, mm, r]) => `<tr><td><b>${a}</b>${Number(a) >= 250 ? ' kcmil' : ''}</td><td>${fmt(mm)}</td><td>${fmt(REF.metricaQueCubre(mm))} mm²</td><td>${fmt(r)}</td></tr>`).join('')}</table>
+      <p class="note">"Métrica que la cubre" es la sección IEC inmediatamente superior. La resistencia es la máxima en corriente continua a 20 °C para conductor cableado (concéntrico, comprimido o compactado). Para cambiar un AWG por una sección métrica, verifica capacidad de corriente y caída de tensión con las calculadoras.</p>
+      ${ref('RIC N°04, punto 6.1.2 y tabla 4.1 (mm² según IEC 60228, AWG y kcmil según UL 1581).')}</section>`,
+  },
+  {
+    id: 'tuberias', icon: '⭕', titulo: 'Diámetros de tuberías', sub: 'Pulgadas vs milímetros',
+    html: () => `<section class="result">
+      <h4>Tubería metálica (medida nominal en pulgadas)</h4>
+      <table class="grid"><tr><th>Nominal</th><th>EMT Ø ext.</th><th>EMT Ø int.</th><th>Galv. pesada Ø ext.</th><th>Galv. pesada Ø int.</th></tr>
+      ${REF.TUBOS_PULGADAS.map(([n, a, b, c, d]) => `<tr><td><b>${n}</b></td><td>${fmt(a, 1)}</td><td>${fmt(b, 1)}</td><td>${fmt(c, 1)}</td><td>${fmt(d, 1)}</td></tr>`).join('')}</table>
+      <p class="note">Medidas en mm. La medida en pulgadas es un nombre comercial: no coincide con ningún diámetro real del tubo. EMT según ANSI C80.3 y galvanizada pesada (RMC) según ANSI C80.1.</p>
+      <h4>Tubería de PVC (medida en mm)</h4>
+      <table class="grid"><tr><th>Ø exterior</th><th>Equivale por medida</th></tr>
+      ${REF.PVC_MM.map(([mm, p]) => `<tr><td><b>${mm} mm</b></td><td>${p}</td></tr>`).join('')}</table>
+      <p class="note">En PVC el número es el diámetro exterior. Las tablas 4.17 a 4.20 del RIC N°04 usan estos diámetros nominales para calcular cuántos conductores caben (usa la calculadora de ducto).</p>
+      ${ref('RIC N°04, tablas 4.17 a 4.21.')}</section>`,
+  },
+];
+
+function vistaRef(r) {
+  $('#title').textContent = r.titulo;
+  $('#back').hidden = false;
+  app.innerHTML = r.html();
+}
 
 function tablaSuelos() {
   return `<details><summary>Valores orientativos por tipo de terreno (tabla 6.2)</summary><table class="grid"><tr><th>Terreno</th><th>Ω·m</th></tr>${D.RESISTIVIDAD_SUELOS.map(([n, r]) => `<tr><td>${n}</td><td>${r}</td></tr>`).join('')}</table></details>`;
@@ -361,15 +664,32 @@ const STORE = 'ric-calc-v1';
 const state = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} };
 
+const GRUPOS_HOME = [
+  { id: 'ric', titulo: '⚡ Electricidad (RIC)' },
+  { id: 'fv', titulo: '☀️ Fotovoltaica (RGR N°02)' },
+  { id: 'clima', titulo: '❄️ Climatización' },
+  { id: 'ref', titulo: '📖 Referencias rápidas' },
+];
+const tile = (c) => `<a class="tile" href="#/${c.id}"><span class="ic">${c.icon}</span><b>${c.titulo}</b><small>${c.sub}</small></a>`;
+
 function home() {
   $('#title').textContent = 'Calculadoras RIC';
   $('#back').hidden = true;
+  const grupos = GRUPOS_HOME.map((g) => {
+    const items = [...CALCS.filter((c) => (c.grupo || 'ric') === g.id), ...(g.id === 'ref' ? REFS : [])];
+    return `<h2 class="grupo-h">${g.titulo}</h2><div class="tiles">${items.map(tile).join('')}</div>`;
+  }).join('');
   app.innerHTML = `<div id="aviso-app"></div><p class="intro">Cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC.</p>
     <a class="hero" href="#/instalacion"><span class="ic">🏗️</span><span><b>Nueva instalación</b><small>Responde unas preguntas y obtén circuitos, protecciones, tablero, conductores, ductos y materiales según RIC.</small></span></a>
     <a class="hero cot-hero" href="#/cotizaciones"><span class="ic">🧾</span><span><b>Cotizaciones</b><small>Arma cotizaciones profesionales de instalaciones y mantenciones, con IVA o boleta de honorarios, y envíalas en PDF.</small></span></a>
     <a class="hero memo-hero" href="#/memoria"><span class="ic">📐</span><span><b>Memoria de cálculo</b><small>Industrias, comercios y viviendas: cuadro de cargas, factor de potencia, alimentadores, cortocircuito, canalizaciones y puesta a tierra, con PDF.</small></span></a>
     <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
-    <div class="tiles">${CALCS.map((c) => `<a class="tile" href="#/${c.id}"><span class="ic">${c.icon}</span><b>${c.titulo}</b><small>${c.sub}</small></a>`).join('')}</div>
+    <div class="atajos">
+      <a href="#/biblioteca"><span class="ic">📚</span><b>Biblioteca</b><small>Pliegos RIC y RGR</small></a>
+      <a href="#/clientes"><span class="ic">👥</span><b>Clientes</b><small>Contactos y cotizaciones</small></a>
+      <a href="#/historial"><span class="ic">🕘</span><b>Historial</b><small>Cálculos guardados</small></a>
+    </div>
+    ${grupos}
     <p class="disclaimer">Herramienta de apoyo. Los resultados no reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>`;
   avisoVersion();
 }
@@ -407,7 +727,7 @@ function values(calc) {
   const out = {};
   for (const f of calc.fields) {
     const r = raw[f.id];
-    out[f.id] = f.type === 'seg' || (f.type === 'select' && !/^[\d.]+$/.test(r ?? '')) ? r : num(r);
+    out[f.id] = f.type === 'seg' || (f.type === 'select' && !/^-?[\d.]+$/.test(r ?? '')) ? r : num(r);
   }
   // Selects que son numéricos pero se usan como texto
   if ('tipo' in out && typeof out.tipo === 'number') out.tipo = String(out.tipo);
@@ -420,7 +740,7 @@ function ensureDefaults(calc) {
   const s = state[calc.id];
   for (const f of calc.fields) if (f.def != null && s[f.id] === undefined) s[f.id] = f.def;
   // Método válido para el tipo de cable
-  if (calc.id === 'conductor' && !(s.metodo in D.AMPACIDAD[s.tipo])) s.metodo = 'B1';
+  if ((calc.id === 'conductor' || calc.id === 'cableprot') && !(s.metodo in D.AMPACIDAD[s.tipo])) s.metodo = 'B1';
 }
 
 function view(calc) {
@@ -433,7 +753,8 @@ function view(calc) {
       ${calc.fields.map((f) => fieldHTML(f, raw)).join('')}
       <div class="actions"><button type="button" id="ej">Cargar ejemplo</button><button type="button" id="clr" class="ghost">Limpiar</button></div>
     </form>
-    <section id="res" class="result"></section>`;
+    <section id="res" class="result"></section>
+    <div class="actions"><button type="button" id="hguardar" class="ghost" hidden>🕘 Guardar en historial</button></div>`;
   const form = $('form', app);
   form.addEventListener('input', (e) => {
     if (e.target.tagName === 'SELECT') return;
@@ -448,6 +769,13 @@ function view(calc) {
   });
   $('#ej').onclick = () => { state[calc.id] = { ...Object.fromEntries(calc.fields.filter((f) => f.def != null).map((f) => [f.id, f.def])), ...calc.ejemplo, _ej: true }; view(calc); $('#res').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   $('#clr').onclick = () => { delete state[calc.id]; view(calc); };
+  $('#hguardar').onclick = (e) => {
+    const big = $('#res .big');
+    guardarEnHistorial(state, { calc: calc.id, titulo: calc.titulo, icon: calc.icon, valores: state[calc.id], resumen: big ? big.textContent.replace(/\s+/g, ' ').trim() : '', detalle: detalleDatos(calc, state[calc.id]) });
+    save();
+    e.target.textContent = '✓ Guardado. Velo en el historial 🕘';
+    setTimeout(() => { if (e.target.isConnected) e.target.textContent = '🕘 Guardar en historial'; }, 2500);
+  };
   compute(calc);
 }
 
@@ -464,20 +792,40 @@ function compute(calc) {
   const ej = state[calc.id]._ej ? `<p class="example">💡 Ejemplo: ${calc.ejemploTxt}</p>` : '';
   save();
   res.innerHTML = html ? ej + html : '<p class="placeholder">Completa los datos para ver el resultado.</p>';
+  const hb = $('#hguardar');
+  if (hb) hb.hidden = !html || !$('#res .big');
 }
 
 function route() {
-  const id = location.hash.replace(/^#\/?/, '');
+  const [id, qs] = location.hash.replace(/^#\/?/, '').split('?');
+  const params = new URLSearchParams(qs || '');
+  const setTitle = (x) => { $('#title').textContent = x; };
   const calc = CALCS.find((c) => c.id === id);
-  if (id.startsWith('cotizaciones')) { $('#back').hidden = false; rutaCotizaciones(app, id.split('/')[1], { state, setTitle: (t) => { $('#title').textContent = t; } }); }
-  else if (id === 'preguntas') { $('#back').hidden = false; vistaBuscador(app, (t) => { $('#title').textContent = t; }); }
-  else if (id === 'memoria') { $('#back').hidden = false; vistaMemoria(app, state, save, (t) => { $('#title').textContent = t; }); }
-  else if (id === 'instalacion') { $('#back').hidden = false; vistaAsistente(app, state, save, (t) => { $('#title').textContent = t; }); }
+  const refv = REFS.find((r) => r.id === id);
+  $('#hist').hidden = id === 'historial';
+  if (id.startsWith('cotizaciones')) { $('#back').hidden = false; rutaCotizaciones(app, id.split('/')[1], { state, setTitle }); }
+  else if (id.startsWith('clientes')) { $('#back').hidden = false; rutaClientes(app, id.split('/')[1], { state, setTitle }); }
+  else if (id === 'preguntas') { $('#back').hidden = false; vistaBuscador(app, setTitle, { q: params.get('q') || '', pliego: params.get('p') }); }
+  else if (id === 'biblioteca') { $('#back').hidden = false; vistaBiblioteca(app, setTitle); }
+  else if (id === 'historial') { $('#back').hidden = false; vistaHistorial(app, state, save, setTitle, CALCS); }
+  else if (id === 'memoria') { $('#back').hidden = false; vistaMemoria(app, state, save, setTitle); }
+  else if (id === 'instalacion') { $('#back').hidden = false; vistaAsistente(app, state, save, setTitle); }
+  else if (refv) vistaRef(refv);
   else calc ? view(calc) : home();
   window.scrollTo(0, 0);
 }
 
-$('#back').onclick = () => { location.hash = location.hash.startsWith('#/cotizaciones/') ? destinoAtras() : ''; };
+// A dónde vuelve la flecha ‹
+function atras() {
+  const h = location.hash;
+  if (h.startsWith('#/cotizaciones/')) return destinoAtras();
+  if (/^#\/clientes\/./.test(h)) return '#/clientes';
+  if (h.startsWith('#/preguntas?p=') && history.length > 1) { history.back(); return null; }
+  return '';
+}
+
+$('#back').onclick = () => { const d = atras(); if (d != null) location.hash = d; };
+$('#hist').onclick = () => { location.hash = '#/historial'; };
 window.addEventListener('hashchange', route);
 route();
 

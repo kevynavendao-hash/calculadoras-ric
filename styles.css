@@ -169,3 +169,32 @@ textarea{width:100%;font:inherit;font-size:15px;padding:10px 12px;border-radius:
 .memo input,.memo select{font-size:15px;padding:8px}
 .memo .memo-g input,.memo .memo-g select{font-size:14px;padding:7px 6px}
 .memo .g2>label,.memo .memo-g>label,.memo-fila>label{margin-bottom:0}
+/* Grupos del inicio, atajos e historial */
+.bar h1{flex:1}
+#hist{background:none;border:0;color:#fff;font-size:22px;line-height:1;padding:4px 2px 4px 8px;cursor:pointer}
+.grupo-h{font-size:16px;margin:20px 2px 10px;color:var(--pri)}
+.atajos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:2px 0 4px}
+.atajos a{display:flex;flex-direction:column;align-items:center;text-align:center;gap:1px;padding:12px 6px;border-radius:var(--r);background:var(--card);border:1px solid var(--line);color:var(--ink);text-decoration:none}
+.atajos .ic{font-size:24px}.atajos b{font-size:14px}.atajos small{color:var(--mute);font-size:11.5px}
+.badge.warn{background:#a15c00;color:#fff}
+.link{border:0;background:none;padding:6px 0 0;color:var(--pri);font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-align:left}
+.filtro{margin:0 0 8px;font-size:14px}
+/* Biblioteca */
+h3.grupo{font-size:15px;margin:16px 2px 8px;color:var(--pri)}h3.grupo small{color:var(--mute);font-weight:400;font-size:12.5px}
+.doc{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;margin-bottom:8px}
+.doc-n{flex:none;width:42px;height:42px;border-radius:50%;display:grid;place-items:center;font-weight:700;background:#e3edf6;color:#0f3d5e}
+.doc-rgr .doc-n{background:#fdf0d6;color:#8a5a00}
+.doc-t{flex:1;min-width:0}.doc-t b{display:block;font-size:14.5px}.doc-t small{display:block;color:var(--mute);font-size:12.5px;margin-top:2px}
+.doc-pdf{flex:none;border:1px solid var(--bad);color:var(--bad);background:transparent;border-radius:8px;font:inherit;font-weight:700;font-size:12px;padding:8px 9px;cursor:pointer}
+/* Historial */
+.hist{display:flex;align-items:center;gap:4px;margin-bottom:8px}
+.hist-b{flex:1;display:flex;gap:10px;align-items:center;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:12px;color:var(--ink);font:inherit;cursor:pointer;min-width:0}
+.hist-b .ic{font-size:24px}.hist-t{flex:1;min-width:0}.hist-t b{display:block;font-size:14.5px}
+.hist-r{display:block;font-weight:700;color:var(--pri);margin:1px 0}.hist-t small{display:block;color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.hist-h{color:var(--mute);font-size:12px;align-self:flex-start}
+/* Referencias */
+.sw{display:inline-block;width:22px;height:14px;border-radius:4px;border:1px solid #8889;vertical-align:-2px;margin-right:4px}
+.colores td:last-child{white-space:nowrap}
+.ipx td:first-child{font-weight:400}.ipx td:last-child{white-space:nowrap}
+.result h4{margin:14px 0 6px;font-size:14.5px}
+@media (prefers-color-scheme:dark){.doc-n{background:#1d3347;color:#cfe6f8}.doc-rgr .doc-n{background:#3b2f14;color:#f5d48a}}
