@@ -62,14 +62,14 @@ export function vistaBiblioteca(app, setTitle) {
       <label class="field"><span>Buscar un pliego o un tema</span><input id="bq" type="search" enterkeyhint="search" placeholder="Ej: empalme, tablero, baño, inversor"></label>
     </form>
     <div id="blista"></div>
-    <p class="disclaimer">Los PDF se abren desde el sitio de la SEC, así siempre ves la versión publicada. La búsqueda en el texto funciona sin internet con los 19 pliegos RIC y la RGR N°06 (versión 2021). Revisa en la <a href="${PAGINA_RIC}" data-ext>página de los pliegos RIC</a> y en la <a href="${PAGINA_RGR}" data-ext>de generación distribuida</a> si hay modificaciones.</p>`;
+    <p class="disclaimer">Los PDF se abren desde el sitio de la SEC, así siempre ves la versión publicada. La búsqueda en el texto funciona sin internet con los 19 pliegos RIC y las 6 instrucciones RGR (N°01, 02 y 06 de 2024; N°03, 04 y 05 de 2020). Revisa en la <a href="${PAGINA_RIC}" data-ext>página de los pliegos RIC</a> y en la <a href="${PAGINA_RGR}" data-ext>de generación distribuida</a> si hay modificaciones.</p>`;
   const input = host.querySelector('#bq');
   const lista = host.querySelector('#blista');
   const fila = (d) => `<article class="doc doc-${d.tipo.toLowerCase()}">
       <span class="doc-n">${d.num}</span>
       <div class="doc-t"><b>${d.cod} · ${esc(d.titulo)}</b><small>${esc(d.desc)}</small>
         ${d.puntos ? `<button type="button" class="link" data-ver="${d.cod}">${d.puntos} punto${d.puntos > 1 ? 's' : ''} sobre "${esc(input.value.trim())}" ›</button>` : ''}
-        ${!input.value.trim() && (d.tipo === 'RIC' || d.cod === 'RGR N°06') ? `<button type="button" class="link" data-buscar="${d.cod}">Buscar en su texto ›</button>` : ''}</div>
+        ${!input.value.trim() && (d.tipo === 'RIC' || d.tipo === 'RGR') ? `<button type="button" class="link" data-buscar="${d.cod}">Buscar en su texto ›</button>` : ''}</div>
       <button type="button" class="doc-pdf" data-pdf="${esc(d.url)}" aria-label="Abrir PDF de ${d.cod}">PDF</button>
     </article>`;
   const pintar = () => {

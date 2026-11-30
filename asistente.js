@@ -5,6 +5,7 @@ import { montarPlano } from './plano-ui.js';
 import { estimacionDesdeEstado } from './plano.js';
 import { memoriaDesdeInstalacion, exigenciasRIC18 } from './memoria.js';
 import { esNativo, guardarArchivo, compartirArchivo } from './nativo.js';
+import { pestanasInstalacion } from './fv-ui.js';
 
 const fmt = (x, d = 2) => (x == null || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d }));
 const num = (v) => {
@@ -103,7 +104,7 @@ export function vistaAsistente(app, state, save, setTitle) {
         <div class="rec-h"><label class="chk"><input type="checkbox" data-k="motor" ${e.motor ? 'checked' : ''}> Tiene motor o compresor</label>
         <button type="button" class="del" data-del="eq" aria-label="Quitar">✕</button></div></div>`).join('');
 
-    app.innerHTML = `
+    app.innerHTML = `${pestanasInstalacion('consumo')}
       <p class="intro">Responde lo que sepas. Con eso armo una propuesta de circuitos, protecciones, tablero y materiales según los pliegos RIC, y te digo qué datos faltan.</p>
       <div class="actions ej3"><button type="button" data-ej="casa">Ejemplo casa</button><button type="button" data-ej="local">Ejemplo local</button><button type="button" data-ej="reunion">Ejemplo restaurante</button></div>
       <form class="calc wiz" autocomplete="off">

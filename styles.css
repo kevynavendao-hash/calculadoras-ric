@@ -198,3 +198,10 @@ h3.grupo{font-size:15px;margin:16px 2px 8px;color:var(--pri)}h3.grupo small{colo
 .ipx td:first-child{font-weight:400}.ipx td:last-child{white-space:nowrap}
 .result h4{margin:14px 0 6px;font-size:14.5px}
 @media (prefers-color-scheme:dark){.doc-n{background:#1d3347;color:#cfe6f8}.doc-rgr .doc-n{background:#3b2f14;color:#f5d48a}}
+
+/* Pestañas de Nueva instalación (consumo / fotovoltaica) */
+.tabs{display:flex;gap:6px;margin:0 0 12px}
+.tabs a{flex:1;text-align:center;padding:10px 6px;border-radius:10px;border:1px solid var(--line);background:var(--card,var(--bg));color:var(--ink);text-decoration:none;font-size:14px;font-weight:600}
+.tabs a.on{background:var(--pri);border-color:var(--pri);color:#fff}
+@media (prefers-color-scheme:dark){.tabs a.on{color:#0e1419}}
+.hero.fv-hero{background:#8a6d00}

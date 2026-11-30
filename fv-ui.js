@@ -1,0 +1,279 @@
+// Interfaz de "Nueva instalación fotovoltaica": un sistema conectado a la red (net billing) según las
+// instrucciones técnicas RGR N°01/2024 (trámite TE4) y RGR N°02/2024 (diseño y ejecución) de la SEC.
+import * as FV from './fv.js';
+import { crearCotizacionCon } from './cotizaciones.js';
+
+const fmt = (x, d = 2) => (x == null || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d }));
+const num = (v) => {
+  if (v == null) return null;
+  const s = String(v).trim().replace(',', '.');
+  if (s === '') return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const coma = (x) => String(x).replace('.', ',');
+const ok = (b, si = 'Cumple', no = 'No cumple') => (b == null ? '' : `<span class="badge ${b ? 'ok' : 'bad'}">${b ? si : no}</span>`);
+const ref = (t) => `<p class="ref">📘 ${t}</p>`;
+
+const PANEL_TXT = Object.fromEntries(Object.entries(FV.PANEL_DEFECTO).map(([k, v]) => [k, coma(v)]));
+const invTxt = (tri) => Object.fromEntries(Object.entries(tri ? FV.INVERSOR_DEFECTO_TRI : FV.INVERSOR_DEFECTO).map(([k, v]) => [k, coma(v)]));
+const CAMPOS_INV = ['Vmax', 'mpptMin', 'mpptMax', 'ImaxMppt', 'nMppt'];
+
+const VACIO = (sistema = 'mono') => ({
+  kWhMes: '', ciudad: 'Santiago', hsp: '', lat: '', cobertura: '100', pr: '80', sistema, Iempalme: '',
+  ...PANEL_TXT, Pac: '', Iac: '', ...invTxt(sistema === 'tri'), inyeccionDC: false,
+  Tmin: '-5', Tcel: '70', Ldc: '20', Lac: '15', metodoAC: 'B1',
+});
+
+const EJEMPLOS = {
+  casa: {
+    txt: 'Casa en Santiago que consume 350 kWh al mes, empalme monofásico de 25 A, paneles a 20 m del inversor y tablero a 15 m.',
+    datos: { ...VACIO('mono'), kWhMes: '350', ciudad: 'Santiago', Iempalme: '25', Ldc: '20', Lac: '15' },
+  },
+  comercio: {
+    txt: 'Local comercial en Rancagua que consume 2.500 kWh al mes, empalme trifásico de 63 A, paneles a 35 m del inversor y tablero a 40 m.',
+    datos: { ...VACIO('tri'), kWhMes: '2500', ciudad: 'Rancagua', Iempalme: '63', Ldc: '35', Lac: '40', Tmin: '-5' },
+  },
+};
+
+const TEMPS_MIN = [15, 10, 5, 2, 0, -2, -5, -8, -10, -12, -15, -20, -25];
+const METODOS_AC = [['B1', 'Tubería adosada a muro o bandeja'], ['A1', 'Tubería embutida'], ['D1', 'Ducto enterrado'], ['E', 'Cable multiconductor al aire o en escalerilla']];
+
+// Parámetros numéricos para FV.fvInstalacion
+export function paramsFV(s) {
+  return {
+    kWhMes: num(s.kWhMes), ciudad: s.ciudad === 'otra' ? null : s.ciudad, hsp: s.ciudad === 'otra' ? num(s.hsp) : null, lat: s.ciudad === 'otra' ? num(s.lat) : null,
+    cobertura: num(s.cobertura) ?? 100, pr: num(s.pr) ?? 80, sistema: s.sistema, Iempalme: num(s.Iempalme),
+    panel: { Wp: num(s.Wp), Voc: num(s.Voc), Vmp: num(s.Vmp), Isc: num(s.Isc), Imp: num(s.Imp), coefVoc: num(s.coefVoc), coefP: num(s.coefP), Irev: num(s.Irev), area: num(s.area) },
+    inversor: { Pac: num(s.Pac), Iac: num(s.Iac), Vmax: num(s.Vmax), mpptMin: num(s.mpptMin), mpptMax: num(s.mpptMax), ImaxMppt: num(s.ImaxMppt), nMppt: num(s.nMppt) },
+    inyeccionDC: !!s.inyeccionDC, Tmin: num(s.Tmin) ?? -5, Tcel: num(s.Tcel) ?? 70, Ldc: num(s.Ldc), Lac: num(s.Lac), metodoAC: s.metodoAC || 'B1',
+  };
+}
+
+// Pestañas compartidas entre "Nueva instalación" (consumo) y la fotovoltaica
+export const pestanasInstalacion = (activa) => `<nav class="tabs" aria-label="Tipo de instalación">
+  <a href="#/instalacion" class="${activa === 'consumo' ? 'on' : ''}">🏠 Instalación de consumo</a>
+  <a href="#/instalacion-fv" class="${activa === 'fv' ? 'on' : ''}">☀️ Fotovoltaica</a></nav>`;
+
+export function vistaFV(app, state, save, setTitle) {
+  state.fv ??= VACIO(state.instalacion?.sistema === 'tri' ? 'tri' : 'mono');
+  const s = state.fv;
+  setTitle('Instalación fotovoltaica');
+
+  const campo = (k, label, extra = {}) => `<label class="field"><span>${label}</span><input data-g="${k}" inputmode="decimal" value="${esc(s[k])}"${extra.ph ? ` placeholder="${esc(extra.ph)}"` : ''}>${extra.hint ? `<small>${extra.hint}</small>` : ''}</label>`;
+  const select = (k, label, opciones, hint) => `<label class="field"><span>${label}</span><select data-g="${k}">${opciones.map(([v, l]) => `<option value="${esc(v)}" ${String(s[k]) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>${hint ? `<small>${hint}</small>` : ''}</label>`;
+
+  const render = () => {
+    const pac = num(s.kWhMes) && FV.inversorSugerido(FV.dimensionarPaneles({ kWhMes: num(s.kWhMes) || 0, hsp: FV.ciudad(s.ciudad)?.[2] || num(s.hsp) || 4.5, Wp: num(s.Wp) || 550, pr: (num(s.pr) || 80) / 100, cobertura: num(s.cobertura) || 100 }).kWp);
+    app.innerHTML = `${pestanasInstalacion('fv')}
+      <p class="intro">Sistema fotovoltaico conectado a la red para autoconsumo (net billing). Con el consumo y el lugar dimensiono los paneles, armo los strings para el inversor y te doy los conductores y protecciones de CC y CA según la RGR N°02/2024, y lo que pide la SEC para el TE4.</p>
+      <div class="actions ej3"><button type="button" data-ej="casa">Ejemplo casa</button><button type="button" data-ej="comercio">Ejemplo comercio</button></div>
+      <form class="calc wiz" autocomplete="off">
+        <h3>1. Consumo y lugar</h3>
+        <div class="g2">
+          ${campo('kWhMes', 'Consumo mensual (kWh)', { hint: 'El promedio de los últimos 12 meses de la boleta.' })}
+          ${campo('cobertura', 'Parte del consumo a cubrir (%)', { hint: '100 % para cubrir el consumo completo en el año.' })}
+        </div>
+        ${select('ciudad', 'Ciudad', [...FV.CIUDADES.map((c) => [c[0], `${c[0]} (${fmt(c[2], 1)} HSP)`]), ['otra', 'Otra: escribo HSP y latitud']], 'HSP: horas sol pico, la radiación diaria promedio del año. Para un proyecto usa el Explorador Solar del Ministerio de Energía.')}
+        ${s.ciudad === 'otra' ? `<div class="g2">${campo('hsp', 'Horas sol pico (kWh/m² día)')}${campo('lat', 'Latitud sur (°)')}</div>` : ''}
+        <label class="field"><span>Empalme</span><div class="seg">${[['mono', 'Monofásico 220 V'], ['tri', 'Trifásico 380 V']].map(([k, l]) => `<button type="button" data-seg="sistema" data-val="${k}" class="${s.sistema === k ? 'on' : ''}">${l}</button>`).join('')}</div></label>
+        <div class="g2">
+          ${campo('Iempalme', 'Capacidad del empalme (A)', { ph: 'opcional' })}
+          ${campo('pr', 'Rendimiento del sistema PR (%)', { hint: 'Pérdidas por temperatura, cables, inversor y suciedad. Típico 75 a 85 %.' })}
+        </div>
+        <h3>2. Panel</h3>
+        <p class="note">Valores de un panel típico de 550 W. Cámbialos por los de la ficha técnica del panel que vas a usar.</p>
+        <div class="g2">
+          ${campo('Wp', 'Potencia (Wp)')}${campo('area', 'Superficie del panel (m²)')}
+          ${campo('Voc', 'Voc (V)')}${campo('Vmp', 'Vmp (V)')}
+          ${campo('Isc', 'Isc (A)')}${campo('Imp', 'Imp (A)')}
+          ${campo('coefVoc', 'Coef. de Voc (−%/°C)', { hint: 'Sin el signo.' })}${campo('coefP', 'Coef. de Pmáx (−%/°C)', { hint: 'Sin el signo.' })}
+          ${campo('Irev', 'Corriente inversa máx. (A)', { hint: '"Maximum series fuse rating".' })}
+        </div>
+        <h3>3. Inversor</h3>
+        <p class="note">Si dejas la potencia en blanco uso un inversor comercial de ${pac ? `${fmt(pac)} kW` : 'la potencia que corresponda'} (paneles hasta 1,25 veces el inversor). Los datos de entrada son de un inversor ${s.sistema === 'tri' ? 'trifásico' : 'monofásico'} típico: cámbialos por los de su ficha.</p>
+        <div class="g2">
+          ${campo('Pac', 'Potencia nominal (kW CA)', { ph: pac ? `${coma(pac)} sugerido` : '' })}${campo('Iac', 'Corriente máx. de salida (A)', { ph: 'opcional', hint: 'Si la dejas en blanco, se calcula con la potencia.' })}
+          ${campo('Vmax', 'Tensión máx. de entrada CC (V)')}${campo('nMppt', 'Entradas MPPT')}
+          ${campo('mpptMin', 'MPPT mínimo (V)')}${campo('mpptMax', 'MPPT máximo (V)')}
+          ${campo('ImaxMppt', 'Corriente máx. por MPPT (A)', { hint: 'La de cortocircuito por entrada, si la ficha la indica.' })}
+        </div>
+        <label class="chk"><input type="checkbox" data-g="inyeccionDC" ${s.inyeccionDC ? 'checked' : ''}> El inversor puede inyectar más de 1 % de corriente continua a la red (la ficha no lo garantiza)</label>
+        <h3>4. Temperaturas y distancias</h3>
+        <div class="g2">
+          ${select('Tmin', 'Temperatura mínima del lugar', TEMPS_MIN.map((t) => [String(t), `${String(t).replace('-', '−')} °C`]), 'En el altiplano y en la Patagonia baja de −10 °C.')}
+          ${select('Tcel', 'Temperatura máx. de celda', [60, 65, 70, 75, 80].map((t) => [String(t), `${t} °C`]), 'En verano la celda llega a 65-75 °C.')}
+          ${campo('Ldc', 'Largo paneles → inversor (m)', { hint: 'Distancia de ida del cable de CC.' })}
+          ${campo('Lac', 'Largo inversor → tablero (m)', { hint: 'Hasta el tablero donde se conecta a la instalación.' })}
+        </div>
+        ${select('metodoAC', 'Canalización del lado CA', METODOS_AC)}
+        <div class="actions"><button type="button" id="calcular">Calcular proyecto</button><button type="button" id="limpiar" class="ghost">Empezar de nuevo</button></div>
+      </form>
+      <section id="wres"></section>`;
+    bind();
+  };
+
+  const recalc = (scroll = true) => {
+    const out = document.getElementById('wres');
+    if (!out) return;
+    try {
+      const r = FV.fvInstalacion(paramsFV(s));
+      out.innerHTML = resultado(r, s);
+      const bc = out.querySelector('#fv-cotizar');
+      if (bc) bc.onclick = () => {
+        const id = crearCotizacionCon({ tipoTrabajo: 'Sistema fotovoltaico (TE4)', descripcion: FV.descripcionCotizacionFV(r), items: FV.materialesFV(r) });
+        location.hash = `#/cotizaciones/${id}`;
+      };
+    } catch (err) { console.error(err); out.innerHTML = '<p class="warn">Revisa los datos ingresados.</p>'; }
+    if (scroll) out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  function bind() {
+    const form = app.querySelector('form');
+    form.addEventListener('input', (e) => {
+      const t = e.target;
+      if (t.type === 'checkbox' || t.tagName === 'SELECT' || !t.dataset.g) return;
+      s[t.dataset.g] = t.value; s._ej = null; save();
+    });
+    form.addEventListener('change', (e) => {
+      const t = e.target;
+      if (!t.dataset.g) return;
+      s[t.dataset.g] = t.type === 'checkbox' ? t.checked : t.value; s._ej = null; save();
+      if (t.tagName === 'SELECT') keepScroll(render);
+    });
+    form.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-seg]'); if (!b) return;
+      const antes = s.sistema; s.sistema = b.dataset.val;
+      // Si el inversor tiene los datos típicos del otro sistema, cambia a los del nuevo
+      const tipicoAntes = invTxt(antes === 'tri');
+      if (antes !== s.sistema && CAMPOS_INV.every((k) => num(s[k]) === num(tipicoAntes[k]))) Object.assign(s, invTxt(s.sistema === 'tri'));
+      s._ej = null; save(); keepScroll(render);
+    });
+    app.querySelectorAll('[data-ej]').forEach((b) => {
+      b.onclick = () => { state.fv = structuredClone(EJEMPLOS[b.dataset.ej].datos); state.fv._ej = b.dataset.ej; save(); vistaFV(app, state, save, setTitle); setTimeout(() => document.getElementById('calcular')?.click(), 0); };
+    });
+    document.getElementById('calcular').onclick = () => recalc();
+    document.getElementById('limpiar').onclick = () => { state.fv = VACIO(s.sistema); save(); vistaFV(app, state, save, setTitle); };
+  }
+
+  function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo(0, y); }
+  render();
+  if (num(s.kWhMes)) recalc(false);
+}
+
+function resultado(r, s) {
+  const ej = s._ej ? `<p class="example">💡 Ejemplo: ${EJEMPLOS[s._ej].txt}</p>` : '';
+  if (r.faltan) return `<div class="result">${ej}<p class="placeholder">Falta ${r.faltan.join(' y ')}.</p></div>`;
+  if (r.error) return `<div class="result falt">${ej}<h3>No se puede armar el sistema</h3><p>${esc(r.error)}</p>
+    ${r.dim ? `<p class="note">Con este consumo se necesitan ${r.dim.n} paneles (${fmt(r.dim.kWp)} kWp).</p>` : ''}</div>`;
+  const { cfg, invr, prot, ac, panel, inv, exig } = r;
+  const tri = ac.tri;
+  const cfgTxt = `${cfg.m} entrada${cfg.m > 1 ? 's' : ''} MPPT × ${cfg.Np} string${cfg.Np > 1 ? 's' : ''} × ${cfg.Ns} paneles`;
+  const memoria = r.P >= 10;
+  return `
+  <div class="result">
+    ${ej}
+    <h3>Resumen</h3>
+    <div class="big">${fmt(r.kWp)} kWp · ${cfg.total} paneles</div>
+    <table class="kv">
+      <tr><td>Paneles</td><td>${cfg.total} × ${fmt(panel.Wp, 0)} Wp${cfg.total > r.dim.n ? ` <small>(${r.dim.n} necesarios, se completa el string)</small>` : ''}</td></tr>
+      <tr><td>Inversor</td><td>${fmt(r.Pac)} kW ${tri ? 'trifásico' : 'monofásico'}${s.Pac ? '' : ' (sugerido)'}</td></tr>
+      <tr><td>Relación kWp / kW del inversor</td><td>${fmt(invr.ratio)} ${ok(invr.ok.ratio, 'Adecuada', 'Revisar')}</td></tr>
+      <tr><td>Producción estimada</td><td>${fmt(r.prodMes, 0)} kWh al mes · ${fmt(r.prodAnual, 0)} kWh al año</td></tr>
+      <tr><td>Cubre del consumo</td><td>${fmt(r.cubre, 0)} %</td></tr>
+      <tr><td>Superficie de techo (solo paneles)</td><td>${fmt(r.area, 1)} m²</td></tr>
+      ${r.ang ? `<tr><td>Inclinación óptima anual</td><td>${fmt(r.ang.anual, 0)}° mirando al norte</td></tr>` : ''}
+      <tr><td>Horas sol pico usadas</td><td>${fmt(r.hsp, 1)} kWh/m² día</td></tr>
+    </table>
+    ${r.empalmeExcedido ? `<p class="warn-s">La corriente del inversor (${fmt(ac.I, 1)} A) supera la capacidad del empalme (${fmt(num(s.Iempalme))} A). Hay que aumentar el empalme o usar un inversor más chico.</p>` : ''}
+    ${exig.sobreLimite ? '<p class="warn-s">Sobre 300 kW no aplica la generación distribuida para autoconsumo (net billing).</p>' : ''}
+    <p class="note">La producción es una estimación con radiación promedio y PR de ${fmt(num(s.pr) ?? 80, 0)} %. Sombras, orientación distinta al norte o una inclinación lejos de la óptima la reducen.</p>
+  </div>
+
+  <div class="result">
+    <h3>Trámite TE4 en la SEC</h3>
+    <div class="big"><span class="badge ${memoria ? 'bad' : 'ok'}">Memoria explicativa ${memoria ? 'obligatoria' : 'no obligatoria'}</span></div>
+    <p>Potencia considerada: <b>${fmt(r.P)} kW</b> (la del inversor, o los kWp si son menos). Documentos para la comunicación de energización:</p>
+    <ul>${r.docs.map((d) => `<li>${esc(d.doc)}.</li>`).join('')}</ul>
+    <p class="note">La declara un instalador autorizado clase A o B (clase C o D solo con microinversores de hasta 60 V en CC, con límites de largo y potencia).</p>
+    ${ref('RGR N°01/2024, tabla N°1 y punto 5.')}
+  </div>
+
+  <div class="result">
+    <h3>Strings e inversor</h3>
+    <div class="big">${cfgTxt}</div>
+    <table class="kv">
+      <tr><td>Paneles por string permitidos</td><td>${invr.NsMin} a ${invr.NsMax}</td></tr>
+      <tr><td>Voc del string en frío (${String(fmt(num(s.Tmin) ?? -5)).replace('-', '−')} °C) ≤ ${fmt(inv.Vmax, 0)} V</td><td>${fmt(invr.VocFrio, 0)} V ${ok(invr.ok.vmax)}</td></tr>
+      <tr><td>Vmp en calor (${fmt(num(s.Tcel) ?? 70)} °C) ≥ ${fmt(inv.mpptMin, 0)} V</td><td>${fmt(invr.VmpCalor, 0)} V ${ok(invr.ok.mpptMin)}</td></tr>
+      <tr><td>Vmp en frío ≤ ${fmt(inv.mpptMax, 0)} V</td><td>${fmt(invr.VmpFrio, 0)} V ${ok(invr.ok.mpptMax)}</td></tr>
+      <tr><td>Corriente por MPPT ≤ ${fmt(inv.ImaxMppt)} A</td><td>${fmt(invr.Ient, 1)} A ${ok(invr.ok.corriente)}</td></tr>
+    </table>
+    <p class="note">El inversor debe estar autorizado por la SEC (IEC 62109-1 y 62109-2 o UL 1741), con protección anti-isla (IEC 62116) y detección e interrupción de arco eléctrico (AFCI, IEC 63027 o UL 1699B). Desde el 1 de enero de 2026 la SEC solo acepta inversores con AFCI en el TE4.${exig.modbus ? ' Sobre 5 kW debe tener comunicación Modbus (RTU, TCP/IP o RS485) o IEC 61850.' : ''}</p>
+    ${exig.afciLargo ? '<p class="warn-s">Entre el AFCI y el último módulo no puede haber más de 80 m de conductor de CC, salvo que el fabricante acredite más.</p>' : ''}
+    ${ref('RGR N°02/2024, puntos 9, 10 y 12.')}
+  </div>
+
+  <div class="result">
+    <h3>Lado de corriente continua</h3>
+    <div class="big">Cable solar ${fmt(r.Sdc)} mm²</div>
+    <table class="kv">
+      <tr><td>Corriente máxima del string (1,25 · Isc)</td><td>${fmt(prot.Imax, 2)} A</td></tr>
+      <tr><td>Conductor para 1,25 · corriente máxima</td><td>${fmt(prot.Icable, 2)} A ${r.dc ? ok(r.dc.cumpleI) : ''}</td></tr>
+      ${r.dc ? `<tr><td>Caída de tensión (${fmt(r.Ldc)} m) &lt; ${fmt(FV.CAIDA_DC_MAX, 1)} %</td><td>${fmt(r.dc.pct)} % ${ok(r.dc.cumple)}</td></tr>` : '<tr><td>Caída de tensión</td><td>Indica el largo paneles → inversor</td></tr>'}
+      <tr><td>Voc máxima del string</td><td>${fmt(prot.VocMax, 0)} V</td></tr>
+      <tr><td>Protección por string</td><td>${prot.requiereFusibles ? `Fusible gPV ${prot.fusible ?? '–'} A, ${prot.tensionFusible ?? '–'} V CC ${ok(prot.fusibleOk, 'Cumple', 'Supera Irev')}` : 'No obligatoria (hasta 2 strings por MPPT directo al inversor)'}</td></tr>
+      <tr><td>Seccionador bajo carga CC</td><td>${prot.seccionador ?? '–'} A, ${fmt(prot.VocMax, 0)} V CC o más</td></tr>
+      <tr><td>Descargador (DPS) tipo 2 en CC</td><td>Ucpv ≥ ${fmt(prot.VocMax, 0)} V</td></tr>
+    </table>
+    <ul class="small">
+      <li>Cable H1Z2Z2-K (UNE-EN 50618) de cobre estañado, 1 kV CA y 1,8 kV CC; positivo <b>rojo</b>, negativo <b>negro</b> y tierra verde o verde/amarillo.</li>
+      <li>Mínimo 2,5 mm² en conductores activos y 4 mm² en el de tierra (2,5 mm² si va canalizado).</li>
+      <li>Canalizado según RIC N°04, nunca directo sobre el techo; tubería no metálica al sol solo si está aprobada para radiación UV. El cableado de CC no pasa por tableros de CA.</li>
+      ${prot.requiereFusibles ? '<li>Caja de conexión (junction box) con seccionador bajo carga, DPS tipo 2 y fusibles o interruptores de CC en los polos positivo y negativo de cada string; IP65 (IP54 bajo techo) y resistente a UV.</li>' : '<li>Si el inversor no trae seccionador, DPS y protección por string, van en una caja de conexión IP65 (IP54 bajo techo).</li>'}
+      <li>Fusibles gPV según IEC 60269-6 y portafusibles según IEC 60947-3; protecciones de CC en un tablero de CC, separado del de CA.</li>
+    </ul>
+    ${ref('RGR N°02/2024, puntos 9, 10, 11 y 14.')}
+  </div>
+
+  <div class="result">
+    <h3>Lado de corriente alterna</h3>
+    <div class="big">${ac.In ? `${ac.polos}P ${ac.In} A` : '–'} · ${ac.S ? `${fmt(ac.S)} mm²` : '–'}</div>
+    <table class="kv">
+      <tr><td>Corriente máxima del inversor</td><td>${fmt(ac.I, 1)} A${s.Iac ? '' : ' (calculada)'}</td></tr>
+      <tr><td>Diseño 1,25 · I</td><td>${fmt(ac.Idis, 1)} A</td></tr>
+      <tr><td>Interruptor general termomagnético</td><td>${ac.polos === 4 ? 'Tetrapolar' : 'Bipolar'} ${ac.In ?? '–'} A</td></tr>
+      <tr><td>Protector diferencial</td><td>${ac.polos}P ${ac.InDif ?? '–'} A, ${ac.IDn ?? '–'} mA tipo ${ac.tipoDif}</td></tr>
+      <tr><td>Conductor (RIC N°04 tabla 4.4, 90 °C, método ${esc(ac.metodo)})</td><td>${ac.S ? `${fmt(ac.S)} mm² · soporta ${fmt(ac.Iz, 0)} A` : '–'}</td></tr>
+      ${ac.caida ? `<tr><td>Caída de tensión (${fmt(ac.L)} m) &lt; 3 %</td><td>${fmt(ac.caida.pct)} % ${ok(ac.cumpleCaida)}</td></tr>` : ''}
+      <tr><td>Conductor de protección</td><td>${fmt(ac.Spe)} mm²</td></tr>
+    </table>
+    <ul class="small">
+      <li>Diferencial de ${ac.IDn} mA como máximo para ${r.P <= 5 ? 'hasta 5 kW' : r.P <= 10 ? 'más de 5 y hasta 10 kW' : 'más de 10 y hasta 300 kW'}. Tipo ${ac.tipoDif}${ac.tipoDif === 'B' ? ' porque el inversor puede inyectar más de 1 % de CC' : ' si el inversor inyecta 1 % de CC o menos; si inyecta más, tipo B'}. Uno por circuito fotovoltaico.</li>
+      <li>El interruptor general debe ser manual, con indicador On-Off visible y capacidad de ruptura mayor que el cortocircuito que informe la distribuidora en el punto de conexión.</li>
+      <li>La caída entre el empalme y la protección RI debe ser menor a 3 %: si el tablero está lejos del empalme, súmale la caída de ese tramo.</li>
+      ${exig.tableroFV ? '<li><b>El inversor está a más de 30 m de sus protecciones de CA:</b> instala un tablero de distribución fotovoltaica cerca del inversor.</li>' : ''}
+      <li>La conexión a la instalación de consumo se hace en un tablero, a través de barras. La generación total no puede superar la capacidad del alimentador entre el tablero general y el empalme.</li>
+    </ul>
+    ${ref('RGR N°02/2024, puntos 11 y 14.')}
+  </div>
+
+  <div class="result">
+    <h3>Montaje, tierra y rotulación</h3>
+    <ul class="small">
+      <li><b>Inversor:</b> en un lugar de fácil acceso, entre 0,60 y 2,0 m de altura, con 15 cm libres a cada lado. No en baños, cocinas ni dormitorios, ni donde haya riesgo de inundación o explosión. A la intemperie solo con IP55 o más y protegido del sol directo.</li>
+      <li><b>Puesta a tierra:</b> según RIC N°06. Estructuras, carcasas y partes metálicas a la tierra de protección; sin transformador (sin separación galvánica) el sistema es TT o TN. No uses cañerías de agua o gas como tierra.</li>
+      <li><b>Rotulación:</b> placa "PRECAUCIÓN: ESTA PROPIEDAD CUENTA CON UN SISTEMA DE GENERACIÓN FOTOVOLTAICA" en el medidor (mínimo 70 × 40 mm, letra de 5 mm); señalética de peligro cerca de los paneles y en las cajas de paso; placa en el tablero fotovoltaico con corriente, tensión de operación y tensión máxima en CC, potencia máxima en CA y si opera en isla; strings numerados en ambos extremos; procedimiento de apagado de emergencia junto al inversor (letra de 6 mm).</li>
+    </ul>
+    ${ref('RGR N°02/2024, puntos 12, 17 y 18.')}
+  </div>
+
+  <div class="result">
+    <h3>Materiales</h3>
+    <table class="kv">${FV.materialesFV(r).filter((i) => i.grupo === 'mat').map((i) => `<tr><td>${esc(i.desc)}</td><td>${fmt(i.cant, 0)} ${esc(i.unidad)}</td></tr>`).join('')}</table>
+    <div class="actions"><button type="button" id="fv-cotizar">🧾 Crear cotización con estos materiales</button></div>
+    <p class="note">La cotización queda con los materiales, la mano de obra y el trámite TE4; solo te falta poner los precios y el cliente.</p>
+  </div>
+  <p class="disclaimer">Propuesta preliminar para orientar el proyecto. Revisa las fichas técnicas del panel y del inversor y la versión vigente de las instrucciones técnicas RGR. El proyecto lo debe firmar un instalador eléctrico autorizado.</p>`;
+}

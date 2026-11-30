@@ -49,11 +49,22 @@ Trae un ejemplo con los datos de un taller metalmecánico y genera la memoria en
 
 - **Paneles según consumo:** kWp = consumo anual · cobertura / (HSP · 365 · PR), con horas sol pico referenciales por ciudad (o las del Explorador Solar).
 - **Ángulo de los paneles:** óptimo anual 3,7 + 0,69 · |latitud|, más las variantes de invierno y verano, orientados al norte.
-- **Caída de tensión DC:** 2 · L · I · ρ / S, menor a 1,5 % en CC (3 % en CA hasta el empalme), conductor para 1,25 · Isc y mínimo 2,5 mm².
-- **Protecciones DC:** fusible gPV entre 1,25 · Isc y la corriente inversa del módulo; se puede omitir con hasta dos strings por MPPT si su suma no supera la corriente inversa ni la del cable. Voc máxima corregida por la temperatura mínima, seccionador bajo carga y DPS tipo 2.
+- **Caída de tensión DC:** 2 · L · I · ρ / S, menor a 1,5 % en CC (3 % en CA hasta el empalme). La corriente máxima del string es 1,25 · Isc (punto 10) y el conductor se dimensiona para 1,25 veces esa corriente (punto 11), es decir 1,5625 · Isc; mínimo 2,5 mm².
+- **Protecciones DC:** fusible gPV de al menos 1,25 veces la corriente máxima del string (1,5625 · Isc) y no mayor que la corriente inversa del módulo, en el polo positivo y en el negativo; se puede omitir con hasta dos strings por MPPT si la suma de sus corrientes máximas no supera la corriente inversa ni la del cable. Voc máxima corregida por la temperatura mínima, seccionador bajo carga y DPS tipo 2.
 - **Inversor:** relación kWp / kW, Voc en frío contra la tensión máxima, Vmp en calor y en frío contra el rango MPPT, corriente por MPPT y rango de módulos en serie. Recuerda el AFCI exigido desde 2026.
 
-Lógica en `fv.js`.
+### Nueva instalación fotovoltaica
+
+Pestaña ☀️ de *Nueva instalación* (`#/instalacion-fv`). Con el consumo mensual, la ciudad, el empalme y los datos del panel y del inversor:
+
+- Dimensiona los paneles y sugiere un inversor comercial (paneles hasta 1,25 veces el inversor).
+- Arma los strings: módulos en serie dentro del rango MPPT en calor y bajo la tensión máxima en frío, strings por entrada según la corriente máxima, prefiriendo menos strings y más largos.
+- Lado CC: cable solar por corriente (1,5625 · Isc) y caída menor a 1,5 %, fusibles por string si corresponden, seccionador bajo carga y DPS tipo 2.
+- Lado CA (punto 14): interruptor general bipolar o tetrapolar para 1,25 veces la corriente del inversor, diferencial de 30, 100 o 300 mA según la potencia (hasta 5 kW, hasta 10 kW, hasta 300 kW) y tipo A o B según la inyección de CC, conductor según RIC N°04 tabla 4.4 con caída menor a 3 % y tierra mínima de 4 mm²; tablero fotovoltaico si el inversor queda a más de 30 m.
+- Montaje del inversor, puesta a tierra y rotulación (puntos 12, 17 y 18), y documentos del TE4 según la tabla N°1 de la RGR N°01/2024 (memoria explicativa desde 10 kW, cálculo estructural desde 30 kW).
+- Lista de materiales y botón para crear la cotización con materiales, mano de obra y trámite TE4.
+
+Lógica en `fv.js` (`fvInstalacion`, `configurarStrings`, `ladoCA`, `documentosTE4`, `materialesFV`) e interfaz en `fv-ui.js`.
 
 ## Aire acondicionado
 
@@ -77,7 +88,7 @@ Cotizaciones para trabajos domiciliarios, mantenciones y proyectos: datos del in
 
 ## Preguntas RIC
 
-Buscador sin conexión sobre el texto de los pliegos (`ric-index.json`, generado con `tools/indexar.py` desde los PDF con `pdftotext -layout`). Muestra los puntos numerados que responden la pregunta, con pliego y número.
+Buscador sin conexión sobre el texto de los 19 pliegos RIC y las 6 instrucciones RGR (`ric-index.json`, generado con `tools/indexar.py` desde los PDF con `pdftotext -layout`; los textos se nombran `RIC-N-04….txt` o `RGR-N-02-2024.txt`). Muestra los puntos numerados que responden la pregunta, con pliego y número.
 
 ## Calculadoras
 
@@ -115,6 +126,7 @@ npm test
 - `data.js`: tablas de los pliegos.
 - `calc.js`: funciones de cálculo puras.
 - `instalacion.js`, `asistente.js`: asistente de nueva instalación.
+- `fv.js`, `fv-ui.js`: cálculos fotovoltaicos y nueva instalación fotovoltaica.
 - `plano.js`, `plano-ui.js`: plano editable y estimación de canalización y cable.
 - `memoria.js`, `memoria-ui.js`, `pdf-memoria.js`: memoria de cálculo industrial y comercial, y su PDF.
 - `unilineal.js`: diagrama unilineal de referencia.

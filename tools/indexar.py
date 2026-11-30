@@ -32,13 +32,21 @@ for f in sorted(glob.glob(os.path.join(src, '*.txt'))):
             num = m.group(1)
             rest = m.group(2)
             # evitar filas de tablas numéricas
-            if re.fullmatch(r'[\d\s,.\-–/a-zA-Z]{0,20}', rest) and not re.search(r'[a-záéíóú]{4,}', rest):
+            if re.fullmatch(r'[\d\s,.\-–/a-zA-Z]{0,20}', rest) and not re.search(r'[A-Za-zÁÉÍÓÚÑáéíóúñ]{4,}', rest):
+                cur['t'].append(line); continue
+            # un título empieza con mayúscula; "5 segundos", "30 1 1 1" o "cm2 libres" son texto o tablas
+            if not re.match(r'[A-ZÁÉÍÓÚÑ¿“"(]', rest):
                 cur['t'].append(line); continue
             flush()
             cur = {'p': code, 'n': num, 't': [rest]}
         else:
             cur['t'].append(line)
     flush()
+TIT['RGR N°01'] = 'Comunicación de energización de generadoras residenciales y almacenamiento (TE4)'
+TIT['RGR N°02'] = 'Instalaciones fotovoltaicas conectadas a redes de distribución'
+TIT['RGR N°03'] = 'Instalaciones de generación eólica conectadas a redes de distribución'
+TIT['RGR N°04'] = 'Centrales hidroeléctricas conectadas a redes de distribución'
+TIT['RGR N°05'] = 'Cogeneración eficiente conectada a redes de distribución'
 TIT['RGR N°06'] = 'Sistemas de almacenamiento de energía con baterías'
 TIT['RIC N°15'] = 'Infraestructura para la recarga de vehículos eléctricos'
 TIT['RIC N°02'] = 'Tableros eléctricos'

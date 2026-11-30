@@ -9,3 +9,6 @@ test('altura canalización embutida', () => assert.ok(top('¿A qué altura del p
 test('profundidad subterránea', () => assert.ok(top('¿Qué profundidad debe tener un ducto subterráneo?').includes('RIC N°04 7.9.7.2')));
 test('circuitos por diferencial', () => assert.ok(top('¿Cuántos circuitos puede tener un diferencial?').includes('RIC N°10 5.1.3.7')));
 test('reunión de personas', () => assert.ok(top('¿Qué conductores se usan en lugares de reunión de personas?').includes('RIC N°04 5.5')));
+test('RGR fotovoltaica: fusibles de string', () => assert.ok(top('¿Cuándo se pueden omitir los fusibles de los string fotovoltaicos?', 5).some((x) => x.startsWith('RGR N°02'))));
+test('RGR fotovoltaica: sensibilidad del diferencial', () => assert.ok(top('sensibilidad del diferencial de la unidad de generación fotovoltaica', 5).some((x) => x.startsWith('RGR N°02'))));
+test('RGR TE4: memoria explicativa', () => assert.ok(top('documentos comunicación de energización TE4 generadora residencial', 5).some((x) => x.startsWith('RGR N°01'))));

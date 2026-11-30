@@ -65,7 +65,7 @@ export function buscar(idx, pregunta, k = 8, soloPliego = null) {
     s *= 1 + 0.35 * hits; // premia cubrir más palabras de la pregunta
     if (/\d+[,.]\d+\s?m\b|\d+\s?(mm|cm|m)\b/.test(d.x) && /(altura|piso|cielo|distancia|metros|profundidad|cuant)/.test(norm(pregunta))) s *= 1.25;
     if (pliego && d.p === pliego) s *= 1.6;
-    else if (!pliego && /RIC N°(1[2-6]|09)|RGR/.test(d.p)) s *= 0.8; // pliegos especializados pesan menos si no se piden
+    else if (!pliego && /RIC N°(1[2-6]|09)|RGR N°0[3-6]/.test(d.p)) s *= 0.8; // pliegos especializados pesan menos si no se piden
     res.push({ d, s });
   }
   res.sort((a, b2) => b2.s - a.s);
@@ -113,7 +113,7 @@ export function vistaBuscador(app, setTitle, { q: q0 = '', pliego = null } = {})
       <label class="field"><span>Escribe tu pregunta</span><input id="q" type="search" enterkeyhint="search" placeholder="Ej: a qué altura del piso va la canalización"></label>
       ${pliego ? '' : `<div class="sug">${SUGERENCIAS.map((s) => `<button type="button" class="chip">${s}</button>`).join('')}</div>`}
     </form>
-    <section id="qres"><p class="note">Busca en el texto de los 19 pliegos RIC y la instrucción RGR N°06 que cargaste. Muestra los puntos que responden tu pregunta, con su número para que lo cites. Funciona sin internet.</p></section>`;
+    <section id="qres"><p class="note">Busca en el texto de los 19 pliegos RIC y las 6 instrucciones técnicas RGR de generación distribuida. Muestra los puntos que responden tu pregunta, con su número para que lo cites. Funciona sin internet.</p></section>`;
   const input = app.querySelector('#q');
   const out = app.querySelector('#qres');
   input.value = q0;

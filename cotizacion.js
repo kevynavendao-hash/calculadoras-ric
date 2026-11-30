@@ -9,7 +9,7 @@ export const UNIDADES = ['un', 'm', 'gl', 'hr', 'día', 'kit', 'rollo', 'caja'];
 export const TIPOS_TRABAJO = [
   'Instalación eléctrica nueva', 'Ampliación o modificación', 'Mantención preventiva', 'Reparación de falla',
   'Regularización y declaración TE1 (SEC)', 'Cambio o normalización de tablero', 'Puesta a tierra',
-  'Cargador de vehículo eléctrico (RIC N°15)', 'Iluminación', 'Otro',
+  'Cargador de vehículo eléctrico (RIC N°15)', 'Sistema fotovoltaico (TE4)', 'Iluminación', 'Otro',
 ];
 export const ESTADOS = { borrador: 'Borrador', enviada: 'Enviada', aceptada: 'Aceptada', rechazada: 'Rechazada' };
 export const MODALIDADES = {

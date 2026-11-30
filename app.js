@@ -11,6 +11,7 @@ import * as REF from './referencias.js';
 import { vistaBiblioteca } from './biblioteca.js';
 import { vistaHistorial, guardarEnHistorial, detalleDatos } from './historial.js';
 import { rutaClientes } from './cotizaciones.js';
+import { vistaFV } from './fv-ui.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -471,7 +472,8 @@ const CALCS = [
         <tr><td>Corriente (Imp)</td><td>${fmt(r.I)} A</td></tr>
         <tr><td>Caída ΔV</td><td>${fmt(r.dV)} V · pierde ${fmt(r.Pperd, 0)} W</td></tr>
         <tr><td>Límite en CC</td><td>menor a ${fmt(FV.CAIDA_DC_MAX, 1)} %</td></tr>
-        <tr><td>Corriente de diseño 1,25 · Isc</td><td>${fmt(r.Idis)} A</td></tr>
+        <tr><td>Corriente máxima del circuito (1,25 · Isc${(v.Np || 1) > 1 ? ' · strings' : ''})</td><td>${fmt(r.Imax)} A</td></tr>
+        <tr><td>El conductor debe llevar 1,25 · esa corriente</td><td>${fmt(r.Idis)} A</td></tr>
         <tr><td>Capacidad del cable (referencial)</td><td>${r.Iz ? `${r.Iz} A ${ok(r.cumpleI)}` : '–'}</td></tr>
         <tr><td>Sección mínima por caída y corriente</td><td>${r.nec.S ? `${fmt(r.nec.S)} mm²` : 'Sobre 120 mm²'}</td></tr></table>
         <p class="formula">ΔV = 2 · L · I · ρ / S · % = ΔV / (Ns · Vmp)</p>
@@ -498,18 +500,19 @@ const CALCS = [
       const r = FV.proteccionesDC({ Isc: v.Isc, Voc: v.Voc, Ns: v.Ns, Np: v.Np || 1, coefVoc: -Math.abs(v.coefVoc ?? 0.28), Tmin: v.Tmin ?? -5, Irev: v.Irev || 20, S: Number(v.S) });
       return `<div class="big">${r.requiereFusibles ? 'Fusible gPV por string' : 'Fusibles no obligatorios'}</div>
         <table class="kv"><tr><td>Voc máxima del string a ${fmt(v.Tmin ?? -5)} °C</td><td>${fmt(r.VocMax, 0)} V</td></tr>
+        <tr><td>Corriente máxima del string (1,25 · Isc)</td><td>${fmt(r.Imax, 1)} A</td></tr>
         <tr><td>Strings en paralelo</td><td>${fmt(v.Np || 1)} · suman ${fmt(r.suma, 1)} A</td></tr>
-        <tr><td>Fusible: mínimo 1,25 · Isc</td><td>${fmt(r.fusibleMin, 1)} A → ${r.fusible ?? '–'} A gPV ${ok(r.fusibleOk, 'Cumple', 'Supera Irev')}</td></tr>
+        <tr><td>Fusible: mínimo 1,25 · corriente máxima</td><td>${fmt(r.fusibleMin, 1)} A → ${r.fusible ?? '–'} A gPV ${ok(r.fusibleOk, 'Cumple', 'Supera Irev')}</td></tr>
         <tr><td>Fusible: máximo (corriente inversa)</td><td>${fmt(v.Irev || 20)} A</td></tr>
         <tr><td>Tensión del fusible y portafusible</td><td>${r.tensionFusible ? `${r.tensionFusible} V CC o más` : 'Sobre 1.500 V'}</td></tr>
-        <tr><td>Seccionador bajo carga (1,25 · Isc total)</td><td>${fmt(r.Isecc, 1)} A → ${r.seccionador ?? '–'} A, ${fmt(r.VocMax, 0)} V CC o más</td></tr>
+        <tr><td>Seccionador bajo carga (1,25 · corriente máxima total)</td><td>${fmt(r.Isecc, 1)} A → ${r.seccionador ?? '–'} A, ${fmt(r.VocMax, 0)} V CC o más</td></tr>
         <tr><td>Descargador (DPS) tipo 2 en CC</td><td>Ucpv ≥ ${fmt(r.VocMax, 0)} V</td></tr>
         <tr><td>Cable de cada string</td><td>≥ ${fmt(r.Icable, 1)} A</td></tr>
         ${(v.Np || 1) > 1 ? `<tr><td>Cable que junta los strings</td><td>≥ ${fmt(r.IcableArreglo, 1)} A</td></tr>` : ''}</table>
         <p class="note">${r.requiereFusibles
-          ? `Con ${fmt(v.Np || 1)} strings en paralelo, la corriente inversa de los demás puede dañar un string con falla. Pon un fusible gPV (IEC 60269-6) en cada string.`
-          : 'Con hasta dos strings por entrada MPPT conectados directo al inversor, y si su suma no supera la corriente inversa del módulo ni la capacidad del cable, se pueden omitir los fusibles.'}
-          El seccionador debe ser para CC (IEC 60947-3) y capaz de cortar el arco. En inversores string se acepta el seccionador que trae el inversor.</p>
+          ? `Con ${fmt(v.Np || 1)} strings en paralelo, la corriente inversa de los demás puede dañar un string con falla. Pon fusibles gPV (IEC 60269-6) o interruptores de CC en cada string, en el polo positivo y en el negativo.`
+          : 'Con hasta dos strings por entrada MPPT conectados directo al inversor, y si la suma de sus corrientes máximas no supera la corriente inversa del módulo ni la capacidad del cable, se pueden omitir los fusibles.'}
+          El seccionador debe ser para CC (IEC 60947-3) y capaz de cortar el arco. En inversores string se acepta el seccionador que trae el inversor. Si hay caja de conexión (junction box), debe ser IP65 (IP54 bajo techo) y resistente a la radiación UV.</p>
         ${ref('RGR N°02/2024: protecciones contra corriente inversa, dispositivos de sobrecorriente en CC (≥ 1,25 · corriente máxima del string, ≤ corriente inversa del módulo, gPV) y caja de conexión con seccionador bajo carga y DPS tipo 2.')}`;
     },
   },
@@ -681,6 +684,7 @@ function home() {
   }).join('');
   app.innerHTML = `<div id="aviso-app"></div><p class="intro">Cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC.</p>
     <a class="hero" href="#/instalacion"><span class="ic">🏗️</span><span><b>Nueva instalación</b><small>Responde unas preguntas y obtén circuitos, protecciones, tablero, conductores, ductos y materiales según RIC.</small></span></a>
+    <a class="hero fv-hero" href="#/instalacion-fv"><span class="ic">☀️</span><span><b>Nueva instalación fotovoltaica</b><small>Desde el consumo: paneles, strings, inversor, cables y protecciones CC y CA según RGR N°02, documentos del TE4 y cotización.</small></span></a>
     <a class="hero cot-hero" href="#/cotizaciones"><span class="ic">🧾</span><span><b>Cotizaciones</b><small>Arma cotizaciones profesionales de instalaciones y mantenciones, con IVA o boleta de honorarios, y envíalas en PDF.</small></span></a>
     <a class="hero memo-hero" href="#/memoria"><span class="ic">📐</span><span><b>Memoria de cálculo</b><small>Industrias, comercios y viviendas: cuadro de cargas, factor de potencia, alimentadores, cortocircuito, canalizaciones y puesta a tierra, con PDF.</small></span></a>
     <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
@@ -810,6 +814,7 @@ function route() {
   else if (id === 'historial') { $('#back').hidden = false; vistaHistorial(app, state, save, setTitle, CALCS); }
   else if (id === 'memoria') { $('#back').hidden = false; vistaMemoria(app, state, save, setTitle); }
   else if (id === 'instalacion') { $('#back').hidden = false; vistaAsistente(app, state, save, setTitle); }
+  else if (id === 'instalacion-fv') { $('#back').hidden = false; vistaFV(app, state, save, setTitle); }
   else if (refv) vistaRef(refv);
   else calc ? view(calc) : home();
   window.scrollTo(0, 0);

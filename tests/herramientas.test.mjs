@@ -32,7 +32,8 @@ test('caída DC de un string de 10 paneles a 30 m en 4 mm²', () => {
   near(r.dV, (2 * 30 * 13.13 * 0.0206) / 4);
   near(r.pct, (r.dV / 419) * 100);
   assert.equal(r.cumple, true);
-  near(r.Idis, 17.5);
+  near(r.Imax, 17.5); // RGR 02 punto 10: 1,25 · Isc
+  near(r.Idis, 21.875); // punto 11: conductor para 1,25 · corriente máxima
   assert.equal(r.Iz, 55);
   assert.equal(r.nec.S, 4);
 });
@@ -47,12 +48,13 @@ test('protecciones DC: tres strings en paralelo requieren fusible gPV', () => {
   const r = FV.proteccionesDC({ Isc: 14, Voc: 49.6, Ns: 10, Np: 3, coefVoc: -0.27, Tmin: -5, Irev: 25, S: 4 });
   near(r.VocMax, 10 * 49.6 * (1 + (-0.27 / 100) * -30));
   assert.equal(r.requiereFusibles, true);
-  near(r.fusibleMin, 17.5);
-  assert.equal(r.fusible, 20);
+  near(r.Imax, 17.5);
+  near(r.fusibleMin, 21.875); // punto 14: 1,25 · corriente máxima del string
+  assert.equal(r.fusible, 25);
   assert.equal(r.fusibleOk, true);
   assert.equal(r.tensionFusible, 600);
-  near(r.Isecc, 52.5);
-  assert.equal(r.seccionador, 63);
+  near(r.Isecc, 65.625);
+  assert.equal(r.seccionador, 80);
 });
 
 test('protecciones DC: dos strings se pueden omitir solo si la suma no supera la corriente inversa', () => {
@@ -176,4 +178,66 @@ test('clientes: importa una vez cada cliente de las cotizaciones', () => {
   const r = clientesPorImportar(cs, [{ id: 'p', nombre: 'Pedro R.', rut: '12345678-5' }]);
   assert.deepEqual(r.map((k) => k.nombre), ['Ana Soto']);
   assert.equal(r[0].telefono, '912345678');
+});
+
+// ---------- Nueva instalación fotovoltaica ----------
+test('configurarStrings prefiere strings largos y completa el último', () => {
+  assert.deepEqual(FV.configurarStrings({ n: 6, NsMin: 3, NsMax: 11, nMppt: 2, NpMax: 1 }), { Ns: 6, Np: 1, m: 1, strings: 1, total: 6 });
+  assert.deepEqual(FV.configurarStrings({ n: 38, NsMin: 6, NsMax: 20, nMppt: 2, NpMax: 1 }), { Ns: 19, Np: 1, m: 2, strings: 2, total: 38 });
+  assert.equal(FV.configurarStrings({ n: 50, NsMin: 6, NsMax: 20, nMppt: 2, NpMax: 1 }), null);
+});
+
+test('fvInstalacion: casa de 350 kWh en Santiago', () => {
+  const r = FV.fvInstalacion({ kWhMes: 350, ciudad: 'Santiago', sistema: 'mono', Ldc: 20, Lac: 15, Iempalme: 25 });
+  assert.equal(r.cfg.total, 6);
+  near(r.kWp, 3.3);
+  assert.equal(r.Pac, 3);
+  near(r.invr.ratio, 1.1);
+  assert.equal(r.invr.cumple, true);
+  assert.equal(r.prot.puedeOmitir, true);
+  assert.equal(r.Sdc, 4);
+  assert.equal(r.dc.cumple, true);
+  assert.equal(r.ac.In, 20); // 1,25 · 13,6 A = 17 A
+  assert.equal(r.ac.polos, 2);
+  assert.equal(r.ac.IDn, 30);
+  assert.equal(r.ac.S, 2.5);
+  assert.equal(r.empalmeExcedido, false);
+  assert.ok(!r.docs.some((d) => d.ref === 'e')); // sin memoria explicativa bajo 10 kW
+});
+
+test('fvInstalacion: comercio trifásico de 2.500 kWh exige memoria explicativa', () => {
+  const r = FV.fvInstalacion({ kWhMes: 2500, ciudad: 'Rancagua', sistema: 'tri', Ldc: 35, Lac: 40 });
+  assert.equal(r.cfg.Ns, 19);
+  assert.equal(r.cfg.m, 2);
+  assert.equal(r.Pac, 17);
+  assert.equal(r.ac.polos, 4);
+  assert.equal(r.ac.In, 40);
+  assert.equal(r.ac.IDn, 300);
+  assert.equal(r.exig.tableroFV, true); // inversor a más de 30 m de sus protecciones CA
+  assert.equal(r.exig.modbus, true);
+  assert.ok(r.docs.some((d) => d.ref === 'e'));
+  assert.ok(!r.docs.some((d) => d.ref === 'f')); // estructural desde 30 kW
+});
+
+test('fvInstalacion: avisa datos faltantes y capacidad del inversor', () => {
+  assert.deepEqual(FV.fvInstalacion({ ciudad: 'Santiago' }).faltan, ['el consumo mensual']);
+  assert.match(FV.fvInstalacion({ kWhMes: 9000, ciudad: 'Santiago', sistema: 'tri' }).error, /caben como máximo 40 paneles/);
+});
+
+test('diferencial del lado CA según potencia (RGR N°02 punto 14)', () => {
+  assert.equal(FV.sensibilidadDiferencial(5), 30);
+  assert.equal(FV.sensibilidadDiferencial(8), 100);
+  assert.equal(FV.sensibilidadDiferencial(10), 100);
+  assert.equal(FV.sensibilidadDiferencial(50), 300);
+  assert.equal(FV.ladoCA({ Pac: 3, sistema: 'mono', inyeccionDC: true }).tipoDif, 'B');
+});
+
+test('materiales FV: fusibles en ambos polos cuando hay strings en paralelo', () => {
+  const r = FV.fvInstalacion({ kWhMes: 2500, ciudad: 'Rancagua', sistema: 'tri', Ldc: 35, Lac: 40, inversor: { ImaxMppt: 40, nMppt: 1, Pac: 17 } });
+  assert.equal(r.cfg.Np, 2);
+  assert.equal(r.prot.requiereFusibles, true);
+  const m = FV.materialesFV(r);
+  assert.equal(m.find((i) => i.desc.startsWith('Fusible gPV')).cant, 4);
+  assert.equal(m.find((i) => i.desc.startsWith('Panel')).cant, r.cfg.total);
+  assert.ok(m.some((i) => i.grupo === 'otros' && /TE4/.test(i.desc)));
 });
