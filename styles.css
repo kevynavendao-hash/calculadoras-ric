@@ -251,3 +251,7 @@ h3.grupo{font-size:15px;margin:16px 2px 8px;color:var(--pri)}h3.grupo small{colo
 details.metodo{margin:10px 0;font-size:14px}details.metodo p{margin:6px 0}
 .recom{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}.recom h3{margin:0 0 4px;font-size:15px}
 .sugerencia .badge{white-space:nowrap}
+.checklist .ck{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line);font-size:14.5px;cursor:pointer}
+.checklist .ck input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--pri)}
+.checklist .ck input:checked+span{color:var(--mute);text-decoration:line-through}
+.checklist .ck .min{text-decoration:none;margin-top:2px}
