@@ -108,7 +108,9 @@ ${core}
   $('copiar').addEventListener('click', function(){ copiar(ultimoCodigo); });
   $('copiarMsj').addEventListener('click', function(){
     if(!ultimoCodigo) return;
-    copiar('Hola! Este es tu código para activar Calculadoras RIC (versión de prueba). Vence el '+ultimaFecha.split('-').reverse().join('-')+'.\\n\\nAbre la app, pega el código y toca Activar:\\n\\n'+ultimoCodigo);
+    // El codigo va en bloque de codigo (monospace) para que WhatsApp no lo convierta en cursiva ni cambie los guiones.
+    var cerca = '\\x60\\x60\\x60';
+    copiar('Hola! Este es tu código para activar Calculadoras RIC (versión de prueba). Vence el '+ultimaFecha.split('-').reverse().join('-')+'.\\n\\nAbre la app, pega TODO esto en el recuadro y toca Activar:\\n\\n'+cerca+ultimoCodigo+cerca);
   });
 })();
 </script>

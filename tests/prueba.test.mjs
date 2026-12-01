@@ -62,6 +62,25 @@ test('espacios y saltos de línea al pegar no molestan', () => {
   assert.equal(evaluar(`  ${c.slice(0, 30)}\n${c.slice(30)}  `).ok, true);
 });
 
+test('pegar el mensaje completo de WhatsApp (texto alrededor) funciona', () => {
+  const c = firmarCodigo({ exp: iso(ahora + 3 * dia), emi: iso(ahora) }, SEC, nacl);
+  const mensaje = `Hola! Este es tu código. Vence el 16-12-2026.\n\nAbre la app, pega el código y toca Activar:\n\n${c}`;
+  assert.equal(evaluar(mensaje).ok, true);
+  // También envuelto en bloque de código de WhatsApp (```...```).
+  assert.equal(evaluar('```' + c + '```').ok, true);
+});
+
+test('caracteres invisibles (zero-width, NBSP, marcas de dirección) no molestan', () => {
+  const c = firmarCodigo({ exp: iso(ahora + 3 * dia), emi: iso(ahora) }, SEC, nacl);
+  const sucio = '​' + c.slice(0, 15) + '﻿' + c.slice(15, 40) + ' ' + c.slice(40) + '‬';
+  assert.equal(evaluar(sucio).ok, true);
+});
+
+test('el código se reconoce aunque falte el prefijo RICP1.', () => {
+  const c = firmarCodigo({ exp: iso(ahora + 3 * dia), emi: iso(ahora) }, SEC, nacl);
+  assert.equal(evaluar(c.replace('RICP1.', '')).ok, true);
+});
+
 test('atrasar el reloj del teléfono se detecta', () => {
   const c = firmarCodigo({ exp: iso(ahora + 30 * dia), emi: iso(ahora) }, SEC, nacl);
   // Ya vimos una fecha posterior (hace 5 días "en el futuro") y ahora el reloj marca antes.

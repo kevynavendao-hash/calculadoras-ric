@@ -68,11 +68,24 @@ export function firmarCodigo(datos, claveSecretaB64, nacl) {
 }
 
 // Separa un código en sus partes. Lanza error si el formato no es válido.
+// Es tolerante con cómo llega pegado desde WhatsApp u otras apps:
+// quita caracteres invisibles (zero-width, NBSP, marcas de dirección) y espacios,
+// y extrae solo el código aunque la persona pegue el mensaje completo alrededor.
 export function parsearCodigo(codigo) {
-  const limpio = String(codigo || '').trim().replace(/\s+/g, '');
-  if (!limpio.startsWith(PREFIJO)) throw new Error('formato');
-  const resto = limpio.slice(PREFIJO.length);
-  const partes = resto.split('.');
+  const txt = String(codigo || '')
+    .replace(/[​-‏‪-‮⁠ ﻿]/g, '')
+    .replace(/\s+/g, '');
+  // 1) Con prefijo RICP1. en cualquier parte del texto pegado.
+  let nucleo = null;
+  const conPrefijo = txt.match(/RICP1\.([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)/);
+  if (conPrefijo) nucleo = conPrefijo[1];
+  // 2) Si falta el prefijo, busca dos bloques base64url (payload.firma) largos.
+  if (!nucleo) {
+    const sinPrefijo = txt.match(/[A-Za-z0-9_-]{24,}\.[A-Za-z0-9_-]{24,}/);
+    if (sinPrefijo) nucleo = sinPrefijo[0];
+  }
+  if (!nucleo) throw new Error('formato');
+  const partes = nucleo.split('.');
   if (partes.length !== 2) throw new Error('formato');
   const payloadBytes = base64ABytes(deUrl(partes[0]));
   const firmaBytes = base64ABytes(deUrl(partes[1]));
