@@ -10,6 +10,7 @@ import { estimacionDesdeEstado } from './plano.js';
 import { paramsDesdeEstado } from './asistente.js';
 import { generarPDF, nombreArchivo, fechaLarga, sumarDias } from './pdf-cotizacion.js';
 import { esNativo, guardarArchivo, compartirArchivo, abrirExterno } from './nativo.js';
+import { obrasDeCliente, obraDeCotizacion } from './cobros-ui.js';
 
 const KEY = 'ric-cotiz-v1';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -73,7 +74,7 @@ function lista(app, ctx) {
     ${sinPerfil ? '<p class="example">Primero completa <b>Mis datos</b> (nombre, RUT, licencia SEC, contacto y logo). Aparecerán en todas tus cotizaciones.</p>' : ''}
     <div class="actions"><button type="button" id="nueva">+ Nueva cotización</button></div>
     <div class="actions"><a class="btn ghost" href="#/cotizaciones/perfil">Mis datos</a><a class="btn ghost" href="#/cotizaciones/precios">📦 Mis materiales y precios (${db.precios.length})</a></div>
-    <div class="actions"><a class="btn ghost" href="#/clientes">👥 Mis clientes (${db.clientes.length})</a><a class="btn ghost" href="#/respaldo">💾 Respaldo</a></div>
+    <div class="actions"><a class="btn ghost" href="#/clientes">👥 Mis clientes (${db.clientes.length})</a><a class="btn ghost" href="#/cobros">💵 Cobros</a><a class="btn ghost" href="#/respaldo">💾 Respaldo</a></div>
     <a class="result cot tar-link" href="#/cotizaciones/tarifas"><b>💲 Tarifas de mano de obra y valor hora</b><small>Precios de referencia para puntos embutidos o a la vista, tableros, visitas, mantenciones y reparaciones, recargos, y cuánto cobrar por hora.</small></a>
     <section class="cotiz-lista">
       ${cs.length ? cs.map((c) => {
@@ -404,6 +405,7 @@ function editor(app, c, ctx) {
     </div>
     <div class="actions">
       <button type="button" id="guardarprecios" class="ghost">Guardar precios en mis materiales</button>
+      <a class="btn ghost" href="#/cobros/nueva?cot=${c.id}">💵 ${obraDeCotizacion(c.id) ? 'Ver cobros' : 'Llevar cobros'}</a>
       <button type="button" id="dup" class="ghost">Duplicar</button>
       <button type="button" id="del" class="ghost danger">Eliminar</button>
     </div>
@@ -801,6 +803,13 @@ function fichaCliente(app, k, ctx) {
         <div>${esc(c.tipoTrabajo)}</div><div class="cot-f"><small>${fechaLarga(c.fecha)}</small><b>${pesos(totales(c, db.perfil).total)}</b></div></a>`).join('')
       : '<p class="placeholder">Sin cotizaciones todavía.</p>';
   };
+  const obrasHTML = () => {
+    const os = obrasDeCliente(k.id);
+    if (!os.length) return '<p class="placeholder">Sin obras con cobros todavía.</p>';
+    const deben = os.filter((o) => o.estado !== 'cerrada').reduce((a, o) => a + o.r.teDeben, 0);
+    return `${deben ? `<p><b>Te debe ${pesos(deben)}</b></p>` : ''}${os.map((o) => `<a class="result cot" href="#/cobros/${o.id}"><div class="cot-h"><b>${esc(o.nombre || 'Obra')}</b>${o.r.vencido ? '<span class="est est-rechazada">Vencido</span>' : ''}</div>
+      <div class="cot-f"><small>Pagado ${pesos(o.r.pagado)}${o.r.acordado ? ` de ${pesos(o.r.acordado)}` : ''}</small><b>${o.r.teDeben ? `Debe ${pesos(o.r.teDeben)}` : '✓ Al día'}</b></div></a>`).join('')}`;
+  };
   const render = () => {
     host.innerHTML = `<form class="calc wiz" autocomplete="off">
       ${campo('nombre', 'Nombre o razón social')}
@@ -815,6 +824,9 @@ function fichaCliente(app, k, ctx) {
     <div class="actions"><button type="button" id="clcot">+ Nueva cotización para este cliente</button></div>
     <h3>Cotizaciones</h3>
     <section id="clcots">${cotHTML()}</section>
+    <h3>Cobros</h3>
+    <section>${obrasHTML()}</section>
+    <div class="actions"><a class="btn ghost" href="#/cobros/nueva?cliente=${k.id}">+ Nueva obra para cobrar</a><a class="btn ghost" href="#/verificacion/nueva?tipo=inicial&cliente=${k.id}">📋 Informe de verificación</a></div>
     <div class="actions"><button type="button" id="cldel" class="ghost danger">${confirmar ? 'Toca de nuevo para eliminar' : 'Eliminar cliente'}</button></div>
     <p class="min">Al eliminar el cliente, sus cotizaciones se mantienen.</p>`;
     chk();

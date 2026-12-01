@@ -110,6 +110,19 @@ Antes de generar el PDF la app recuerda revisar cantidades, precios y datos del 
 
 **Tarifas de mano de obra:** tabla editable con valores de referencia del mercado chileno (2026, solo mano de obra) para visitas y horas, puntos a la vista, embutidos o en tabique, canalización por metro, tableros, mantenciones, reparaciones, puesta a tierra y TE1. Incluye recargos opcionales sobre la mano de obra (altura, urgencia, fin de semana, TE1), una calculadora de valor hora ((ingreso deseado + gastos) ÷ horas facturables, 100 por defecto) y un selector para agregar tarifas a una cotización. Al importar desde "Nueva instalación", la mano de obra se calcula por punto según la canalización. Son valores de referencia, no un arancel.
 
+## Cobros por obra
+
+*Cobros* (atajo en el inicio, en Cotizaciones y en la ficha del cliente) lleva el seguimiento de lo que te pagan por cada obra o proyecto: monto acordado (se toma de la cotización aceptada), facturas, boletas, anticipos y estados de pago con su vencimiento y lo abonado. Muestra lo que te deben en total, lo vencido, lo que falta por cobrar y lo cobrado en el mes, y arma un recordatorio de cobro por WhatsApp. Es un control personal: no emite documentos tributarios. Lógica en `cobros.js`, pantallas en `cobros-ui.js`.
+
+## Informes de verificación (RIC N°19 y N°06)
+
+*Informes de verificación* trae dos checklists editables con sus mediciones y PDF:
+
+- **Verificación inicial (RIC N°19):** revisión documental (6.2), inspección visual (6.3.1 a 6.3.15), pruebas y ensayos (7.2 a 7.11) y cierre del informe (8.1.2). Mediciones por circuito: aislación F-F, F-N, F-T y N-T contra la tabla 19.1 según la tensión de ensayo, continuidad del PE, impedancia de bucle, disparo del diferencial (300 ms a IΔn) y caída de tensión (5% total).
+- **Puesta a tierra (RIC N°06):** inspección (5.11 a 8.11), pruebas (12.2) y registro (11.4 y 12.3). Lecturas con método y distancia; compara con 20 Ω u 80 Ω para la tierra de servicio (6.1 y 6.2) y con RTP = Vs / I0 para la de protección (7.3). Avisa si la calibración del instrumento tiene más de 24 meses.
+
+Cada punto se marca Cumple, No cumple (con observación) o No aplica. Los puntos se pueden cambiar, quitar o agregar, y guardar como plantilla propia. Admite hasta 8 fotos por informe y sugiere la conclusión. Lógica en `verificacion.js`, pantallas en `verificacion-ui.js`, PDF en `pdf-verificacion.js`.
+
 ## Respaldo de datos
 
 `#/respaldo` (atajo 💾 en el inicio): guarda en un archivo `.json` todo lo de la app (cotizaciones, clientes, mis datos, precios, tarifas, proyectos abiertos e historial) para tenerlo en el PC, en Drive o en el correo, y lo restaura en este u otro equipo. Antes de restaurar guarda una copia de los datos que había, para poder volver atrás. En `respaldo.js`.
