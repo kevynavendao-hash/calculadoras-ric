@@ -1,6 +1,6 @@
 // Integración con la app Android (Capacitor). En el navegador estas funciones no hacen nada especial.
-export const APK_URL = 'https://github.com/kevynavendao-hash/calculadoras-ric/releases/latest/download/calculadoras-ric.apk';
-const VERSION_WEB = 'https://kevynavendao-hash.github.io/calculadoras-ric/version.json';
+export const APK_URL = 'https://github.com/kevynavendao-hash/kv-app-2026/releases/latest/download/calculadoras-ric.apk';
+const VERSION_WEB = 'https://kevynavendao-hash.github.io/kv-app-2026/version.json';
 
 export const esNativo = () => !!window.Capacitor?.isNativePlatform?.();
 const nativo = (plugin, metodo, opciones = {}) => window.Capacitor.nativePromise(plugin, metodo, opciones);
