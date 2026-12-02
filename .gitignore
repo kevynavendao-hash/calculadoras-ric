@@ -5,3 +5,4 @@ www/
 *.jks
 *.keystore
 !android/firma/calculadoras-ric.p12
+generador-codigos-prueba.html

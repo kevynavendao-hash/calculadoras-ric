@@ -7,15 +7,22 @@ def (vMayor, vMenor, vParche) = versionApp.tokenize('.').collect { it as int }
 // Firma: el flujo de GitHub Actions entrega la clave por variables de entorno (nunca se guarda sin cifrar en el repositorio)
 def claveFirma = System.getenv('ANDROID_KEYSTORE')
 
+// Versión de prueba: se activa con -Pprueba. Cambia el id y el nombre para que
+// conviva con la app normal sin reemplazarla. La app normal (sin -Pprueba) no cambia.
+def esPrueba = project.hasProperty('prueba')
+def nombreApp = esPrueba ? "Calculadoras RIC Prueba" : "Calculadoras RIC"
+
 android {
     namespace = "cl.ric.calculadoras"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "cl.ric.calculadoras"
+        applicationId esPrueba ? "cl.ric.calculadoras.prueba" : "cl.ric.calculadoras"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode vMayor * 10000 + vMenor * 100 + vParche
-        versionName versionApp
+        versionName esPrueba ? versionApp + "-prueba" : versionApp
+        resValue "string", "app_name", nombreApp
+        resValue "string", "title_activity_main", nombreApp
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

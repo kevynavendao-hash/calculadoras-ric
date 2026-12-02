@@ -1,0 +1,73 @@
+name: App Android de PRUEBA
+
+# Compila la APK de PRUEBA ("Calculadoras RIC Prueba"): pide un código de activación que caduca,
+# trae el código JavaScript ofuscado y se firma con la misma clave de la app.
+# Es una app APARTE (id cl.ric.calculadoras.prueba): se instala junto a la app normal sin reemplazarla.
+# Se publica como "pre-release" con la etiqueta "prueba", así nunca pasa a ser la versión "latest"
+# que usa el aviso de actualización de la app normal.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['licencia-core.js', 'prueba-licencia.js', 'tools/www.mjs', '.github/workflows/android-prueba.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  apk-prueba:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm test
+      - name: Copiar la app web en modo PRUEBA
+        run: PRUEBA=1 node tools/www.mjs
+      - name: Ofuscar el código JavaScript
+        run: |
+          npx --yes javascript-obfuscator@4.1.1 www --output www --exclude vendor \
+            --compact true --string-array true --string-array-encoding base64 --string-array-threshold 0.75 \
+            --identifier-names-generator hexadecimal --rename-globals false --self-defending false \
+            --control-flow-flattening false --dead-code-injection false --target browser
+          grep -q "prueba-licencia.js" www/index.html || { echo "::error::Falta la pantalla de activación"; exit 1; }
+      - name: Pasar la app al proyecto Android
+        run: npx cap sync android
+      - name: Compilar APK de prueba
+        env:
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$ANDROID_KEY_PASSWORD" || { echo "::error::Falta el secreto ANDROID_KEY_PASSWORD"; exit 1; }
+          export ANDROID_KEYSTORE="$GITHUB_WORKSPACE/android/firma/calculadoras-ric.p12"
+          cd android && ./gradlew --no-daemon assembleRelease -Pprueba
+      - name: Verificar firma e id de la app
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | tee firma.txt
+          grep -qi "c012dd64eea9d7afe99b47589856b6ffeba3775c0cea001c1e83eaa1ab207f94" firma.txt || { echo "::error::El APK no quedó firmado con la clave de la app"; exit 1; }
+          "$BT/aapt2" dump badging "$APK" | tee info.txt | head -3
+          grep -q "package: name='cl.ric.calculadoras.prueba'" info.txt || { echo "::error::El id de la app de prueba no es el esperado"; exit 1; }
+          grep -q "Calculadoras RIC Prueba" info.txt || { echo "::error::El nombre de la app de prueba no es el esperado"; exit 1; }
+          cp "$APK" calculadoras-ric-prueba.apk
+      - name: Publicar APK de prueba
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTAS="APK de PRUEBA de Calculadoras RIC. Pide un código de activación que caduca. Se instala aparte de la app normal."
+          if gh release view prueba >/dev/null 2>&1; then
+            gh release upload prueba calculadoras-ric-prueba.apk --clobber
+          else
+            gh release create prueba calculadoras-ric-prueba.apk --prerelease --target "$GITHUB_SHA" --title "Calculadoras RIC · Prueba" --notes "$NOTAS"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-prueba
+          path: calculadoras-ric-prueba.apk
+          retention-days: 14
