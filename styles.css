@@ -298,3 +298,10 @@ details.metodo{margin:10px 0;font-size:14px}details.metodo p{margin:6px 0}
 .vf-fotos .del{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.55);color:#fff;border-radius:99px;padding:2px 8px}
 .vf-addfoto{display:block;text-align:center;margin-top:8px}
 .vf-circ .g4{grid-template-columns:repeat(4,1fr)}.vf-circ .g4 input{min-width:0;width:100%}
+
+#actualizar-gate{position:fixed;inset:0;z-index:99998;background:#0f3d5e;color:#fff;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:24px;gap:14px;text-align:center}
+#actualizar-gate .ic{font-size:44px}
+#actualizar-gate h2{margin:0;font-size:22px}
+#actualizar-gate p{margin:0;max-width:30rem;line-height:1.5}
+#actualizar-gate .nota{font-size:14px;opacity:.85}
+#actualizar-gate button{margin-top:6px;background:#fff;color:#0f3d5e;border:0;border-radius:10px;padding:13px 26px;font:inherit;font-size:16px;font-weight:700;cursor:pointer}

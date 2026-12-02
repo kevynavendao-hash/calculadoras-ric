@@ -1241,15 +1241,24 @@ function home() {
   avisoVersion();
 }
 
-// En la app Android: avisa si hay un APK más nuevo publicado
+// En la app Android: si hay un APK más nuevo publicado, la app se bloquea hasta instalarlo.
 let versionWeb;
 async function avisoVersion() {
   if (!esNativo()) return;
   versionWeb ??= await versionNueva();
-  const el = $('#aviso-app');
-  if (!versionWeb || !el) return;
-  el.innerHTML = `<button type="button" class="aviso-app">⬆ Hay una versión nueva de la app (${versionWeb}). Toca aquí para descargarla e instalarla encima: tus datos se mantienen.</button>`;
-  el.firstChild.onclick = () => abrirExterno(APK_URL);
+  if (versionWeb) bloquearPorVersion(versionWeb);
+}
+
+function bloquearPorVersion(version) {
+  if (document.getElementById('actualizar-gate')) return;
+  const g = document.createElement('div');
+  g.id = 'actualizar-gate';
+  g.innerHTML = `<div class="ic">⬆</div><h2>Actualización obligatoria</h2>
+    <p>Hay una versión nueva de la app (${version}). Para seguir usándola tienes que instalarla.</p>
+    <p class="nota">Descárgala e instálala encima de esta: tus datos se mantienen.</p>
+    <button type="button">Descargar actualización</button>`;
+  g.querySelector('button').onclick = () => abrirExterno(APK_URL);
+  document.body.appendChild(g);
 }
 
 function fieldHTML(f, v, calc) {
@@ -1426,6 +1435,9 @@ route();
 
 // Botón atrás de Android: hace lo mismo que la flecha ‹ y, en el inicio, minimiza la app
 iniciarNativo({ atras: (salir) => { const b = $('#back'); if (!b.hidden) b.click(); else salir(); } });
+// Revisa si hay versión nueva al abrir la app y cada vez que vuelve a primer plano.
+avisoVersion();
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { versionWeb = undefined; avisoVersion(); } });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:' && !esNativo()) {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
