@@ -10,7 +10,8 @@ const PRUEBA = !!process.env.PRUEBA;
 const soloPrueba = ['prueba-licencia.js', 'licencia-core.js'];
 const archivos = fs.readdirSync(raiz).filter((f) => /\.(html|js|css|json|webmanifest)$/.test(f)
   && !['package.json', 'package-lock.json', 'capacitor.config.json'].includes(f)
-  && (PRUEBA || !soloPrueba.includes(f)));
+  && (PRUEBA || !soloPrueba.includes(f))
+  && !(PRUEBA && f === 'acceso.js'));
 const carpetas = ['icons', 'vendor'];
 
 fs.rmSync(destino, { recursive: true, force: true });
@@ -22,6 +23,8 @@ if (PRUEBA) {
   // Inyecta la librería de firma y la pantalla de activación justo antes de app.js.
   const idx = path.join(destino, 'index.html');
   let html = fs.readFileSync(idx, 'utf8');
+  // La prueba usa sus códigos que caducan, no el código de acceso de la app oficial.
+  html = html.replace('<script type="module" src="acceso.js"></script>\n', '');
   const inyectar = '<script src="vendor/nacl.min.js"></script>\n<script type="module" src="prueba-licencia.js"></script>\n';
   html = html.replace('<script type="module" src="app.js"></script>', inyectar + '<script type="module" src="app.js"></script>');
   fs.writeFileSync(idx, html);
