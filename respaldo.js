@@ -5,6 +5,8 @@ import { esNativo, guardarArchivo, compartirArchivo } from './nativo.js';
 export const CLAVES = {
   'ric-calc-v1': 'Calculadoras, Nueva instalación, instalación fotovoltaica, memoria de cálculo e historial',
   'ric-cotiz-v1': 'Cotizaciones, clientes, mis datos, lista de precios y tarifas',
+  'ric-cobros-v1': 'Cobros por obra: facturas, boletas y pagos',
+  'ric-verif-v1': 'Informes de verificación inicial y de puesta a tierra, con sus fotos',
 };
 export const FORMATO = 'calculadoras-ric-respaldo';
 const PREVIO = 'ric-respaldo-previo'; // copia de los datos que había antes de restaurar, para deshacer
@@ -42,6 +44,8 @@ export function resumenRespaldo(r) {
     clientes: c.clientes?.length || 0,
     precios: c.precios?.length || 0,
     historial: s.historial?.length || 0,
+    obras: r.datos['ric-cobros-v1']?.obras?.length || 0,
+    informes: r.datos['ric-verif-v1']?.informes?.length || 0,
     perfil: !!(c.perfil?.nombre || c.perfil?.empresa),
     instalacion: !!s.instalacion, fv: !!s.fv, memoria: !!s.memoria,
   };
@@ -49,6 +53,8 @@ export function resumenRespaldo(r) {
 export function textoResumen(x) {
   const p = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
   const partes = [p(x.cotizaciones, 'cotización', 'cotizaciones'), p(x.clientes, 'cliente', 'clientes'), p(x.precios, 'material', 'materiales'), p(x.historial, 'cálculo guardado', 'cálculos guardados')];
+  if (x.obras) partes.push(p(x.obras, 'obra con cobros', 'obras con cobros'));
+  if (x.informes) partes.push(p(x.informes, 'informe de verificación', 'informes de verificación'));
   if (x.perfil) partes.push('tus datos de instalador');
   const proy = [x.instalacion && 'Nueva instalación', x.fv && 'fotovoltaica', x.memoria && 'memoria de cálculo'].filter(Boolean);
   if (proy.length) partes.push(`proyectos abiertos (${proy.join(', ')})`);

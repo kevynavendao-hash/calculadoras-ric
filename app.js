@@ -14,6 +14,9 @@ import { rutaClientes } from './cotizaciones.js';
 import { vistaFV } from './fv-ui.js';
 import { vistaRespaldo } from './respaldo.js';
 import * as MF from './modelos-fv.js';
+import * as M from './motores.js';
+import { rutaCobros } from './cobros-ui.js';
+import { rutaVerificacion } from './verificacion-ui.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -338,7 +341,7 @@ const CALCS = [
     },
   },
   {
-    id: 'motor', icon: '⚙️', titulo: 'Motores', sub: 'RIC N°07 · 1,25 × In',
+    id: 'motor', grupo: 'motores', icon: '⚙️', titulo: 'Motor: cable y protecciones', sub: 'RIC N°07 · In, conductor, guardamotor, contactor',
     fields: [
       sistemaField,
       { id: 'unidad', label: 'Potencia en', type: 'seg', options: [['kW', 'kW'], ['HP', 'HP']], def: 'kW' },
@@ -350,9 +353,15 @@ const CALCS = [
       { id: 'regimen', label: 'Régimen', type: 'select', options: [['permanente', 'Permanente'], ...opts(D.FACTORES_MOTOR)], def: 'permanente' },
       { id: 'periodo', label: 'Período de funcionamiento', type: 'select', options: D.PERIODOS_MOTOR.map((p, i) => [String(i), p]), def: '0', show: (v) => v.regimen !== 'permanente' },
       { id: 'fs', label: 'Factor de servicio ≥ 1,15', type: 'seg', options: [['si', 'Sí'], ['no', 'No']], def: 'si' },
+      { id: 'partida', label: 'Tipo de partida', type: 'select', options: Object.entries(M.PARTIDAS).map(([k, p]) => [k, p.nombre]), def: 'directa', show: (v) => v.sistema === 'tri' },
+      { id: 'kIa', label: 'Corriente de partida directa (veces In)', hint: 'En la placa aparece como Ia/In o IA/IN. Si no está, 6 a 8 es lo habitual.', def: '7' },
+      { id: 'L', label: 'Largo del cable al motor (m), opcional', hint: 'Para elegir la sección por caída de tensión.' },
+      { id: 'tipo', label: 'Tipo de cable', type: 'select', options: opts(D.TIPOS_CABLE), def: '90' },
+      { id: 'metodo', label: 'Método de instalación', type: 'select', options: (v) => Object.keys(D.AMPACIDAD[v.tipo || 90]).map((k) => [k, D.METODOS[k]]), def: 'B1' },
+      { id: 'temp', label: 'Temperatura ambiente (°C)', def: '30' },
     ],
-    ejemplo: { sistema: 'tri', unidad: 'HP', Pot: '10', V: '380', fp: '0,85', eta: '88', regimen: 'permanente', fs: 'si' },
-    ejemploTxt: 'Bomba de 10 HP trifásica a 380 V, régimen permanente.',
+    ejemplo: { sistema: 'tri', unidad: 'HP', Pot: '10', V: '380', fp: '0,85', eta: '88', regimen: 'permanente', fs: 'si', partida: 'directa', kIa: '7', L: '40', tipo: '90', metodo: 'B1', temp: '30' },
+    ejemploTxt: 'Bomba de 10 HP trifásica a 380 V, partida directa, a 40 m del tablero.',
     calc(v) {
       if ((!v.Pot && !v.Iplaca) || !v.V) return null;
       const PkW = v.Pot ? (v.unidad === 'HP' ? v.Pot * 0.746 : v.Pot) : null;
@@ -360,13 +369,315 @@ const CALCS = [
       const c = C.conductorMotor({ In, regimen: v.regimen, periodo: Number(v.periodo || 0) });
       const s = C.protectorSobrecarga({ In, fs115: v.fs === 'si' });
       const hp = PkW ? PkW / 0.746 : null;
+      const yd = v.sistema === 'tri' && v.partida === 'yd';
+      const kIa = v.kIa || 7;
+      const Ia = In * kIa;
+      // Elementos del partidor: en estrella-triángulo el térmico y los contactores llevan In/√3
+      const et = yd ? M.elementosEstrellaTriangulo({ In }) : null;
+      const Iterm = yd ? et.termico : In;
+      const rango = M.rangoTermico(Iterm);
+      const k1 = M.contactorAC3(yd ? et.linea : In);
+      const k3 = yd ? M.contactorAC3(et.estrella) : null;
+      // Automático dedicado (5.4.11): sobre la corriente del conductor y que no opere en la partida (5.6.2.1)
+      const Iref = c.Idis ?? In * 1.25;
+      const Iaut = D.PROTECCIONES.find((x) => x >= Iref - 1e-9) ?? null;
+      const IaPartida = yd ? Ia / 3 : Ia;
+      const curva = Iaut && IaPartida * 1.2 < 10 * Iaut ? 'D' : 'D o K, revisar';
+      // Sección del cable
+      const tipo = Number(v.tipo || 90);
+      const Icond = c.Idis ?? In * 1.25;
+      const p = { sistema: v.sistema, I: Icond, V: v.V, L: v.L, fp: v.fp || 0.85, pctMax: 3, tipo, metodo: v.metodo, temp: v.temp ?? 30, nConductores: v.sistema === 'tri' ? 3 : 2, rho: 0.018, uso: hp != null && hp > 3 ? 'motor3hp' : 'circuito' };
+      let cable = '';
+      if (v.L) {
+        const r = C.dimensionarConductor({ ...p, I: Icond });
+        const caidaIn = r.S ? C.caidaTension({ ...p, I: In, S: r.S, X: 0.08 }) : null;
+        const caidaIa = r.S ? C.caidaTension({ ...p, I: IaPartida, S: r.S, fp: 0.35, X: 0.08 }) : null;
+        cable = r.S ? `<tr><td>Sección del cable (corriente y caída ≤ 3 %)</td><td>${secLabel(r.S)}</td></tr>
+          <tr><td>Caída a plena carga con esa sección</td><td>${fmt(caidaIn.pct)} %</td></tr>
+          <tr><td>Caída del cable en la partida (aprox.)</td><td>${fmt(caidaIa.pct, 1)} % ${caidaIa.pct > 10 ? '<span class="warn-s">alta</span>' : ''}</td></tr>` : '<tr><td>Sección del cable</td><td>Sobre la mayor de la tabla</td></tr>';
+      } else {
+        const r = C.seccionPorCorriente(p);
+        const Smin = hp != null && hp > 3 ? 2.5 : 1.5;
+        const S = r ? Math.max(r.S, Smin) : null;
+        cable = `<tr><td>Sección por corriente</td><td>${S ? secLabel(S) : 'Sobre la mayor de la tabla'}</td></tr>`;
+      }
       return `<div class="big">In = ${fmt(In)} A</div>
         <table class="kv"><tr><td>Corriente para el conductor</td><td>${c.Idis == null ? 'Factor no definido' : `${fmt(c.Idis)} A (× ${fmt(c.factor)})`}</td></tr>
-        <tr><td>Protector de sobrecarga, ajuste máx.</td><td>${fmt(s.Imax)} A (× ${fmt(s.factor)})</td></tr>
+        ${cable}
         ${hp != null && hp > 3 ? '<tr><td>Sección mínima (> 3 HP)</td><td>2,5 mm²</td></tr>' : ''}
-        ${In >= 3 ? '<tr><td>Protecciones exigidas</td><td>Termomagnético y guardamotor dedicados</td></tr>' : ''}</table>
-        <p class="note">Usa la corriente para el conductor en la calculadora de sección de conductor.</p>
-        ${ref('RIC N°07, puntos 5.4.11, 5.5.1 a 5.5.3, tabla 7.1 y punto 5.6.1.2.')}`;
+        <tr><td>Corriente de partida ${yd ? 'en estrella' : 'directa'}</td><td>${fmt(IaPartida, 0)} A</td></tr></table>
+        <h4>Protecciones y partidor</h4>
+        <table class="kv">
+        <tr><td>Relé térmico o guardamotor: ajuste</td><td>${fmt(Iterm)} A${yd ? ' (In/√3)' : ''}</td></tr>
+        <tr><td>Ajuste máximo permitido</td><td>${fmt(Iterm * s.factor)} A (× ${fmt(s.factor)})</td></tr>
+        <tr><td>Rango del térmico o guardamotor</td><td>${rango ? `${fmt(rango[0])} a ${fmt(rango[1])} A` : 'Fuera de los rangos comunes'}</td></tr>
+        ${yd ? `<tr><td>Contactor de línea y de triángulo (AC-3)</td><td>${k1 ? `${k1} A` : '–'} c/u (${fmt(et.linea)} A)</td></tr>
+          <tr><td>Contactor de estrella (AC-3)</td><td>${k3 ? `${k3} A` : '–'} (${fmt(et.estrella)} A)</td></tr>` : `<tr><td>Contactor (categoría AC-3)</td><td>${k1 ? `${k1} A o más` : 'Sobre 630 A'}</td></tr>`}
+        <tr><td>Automático dedicado</td><td>${Iaut ? `${Iaut} A curva ${curva}` : 'Sobre 250 A: interruptor en caja moldeada'}</td></tr>
+        <tr><td>Diferencial</td><td>Obligatorio (5.6.2.9)</td></tr>
+        ${v.sistema === 'tri' ? `<tr><td>Protección de asimetría (falta de fase)</td><td>${hp != null && hp >= 5 ? 'Obligatoria (≥ 5 HP)' : 'Si el motor es crítico'}</td></tr>` : ''}
+        ${In >= 3 ? '<tr><td>Termomagnético y guardamotor</td><td>Dedicados al motor (5.4.11)</td></tr>' : ''}</table>
+        ${v.L ? '<p class="note">Caída en la partida estimada con cos φ 0,35 y reactancia de 0,08 Ω/km, sin contar la red. Si pasa del 10 %, el motor puede no partir o se apagan otros equipos: sube la sección o usa partida a tensión reducida.</p>' : ''}
+        <p class="note">El térmico se ajusta a la corriente de placa (o a la medida si el motor trabaja con menos carga) y nunca sobre el máximo. El contactor se elige por su corriente AC-3 a la tensión de trabajo, no por la corriente térmica (AC-1). Comprueba que la curva del automático no opere durante la partida (5.6.2.2).</p>
+        ${yd ? '<p class="note">En estrella-triángulo el térmico va después del contactor de línea, en los conductores que alimentan el triángulo, por eso se ajusta a In/√3 (RIC N°07, 5.6.1.3).</p>' : ''}
+        ${v.sistema === 'tri' && PkW && PkW > 3 && v.partida === 'directa' ? '<p class="warn-s">Sobre 3 kW, la distribuidora fija la potencia máxima con partida directa desde un empalme en baja tensión (5.6.3.2). Consulta antes de instalarlo así.</p>' : ''}
+        ${ref('RIC N°07, puntos 5.4.11, 5.5.1 a 5.5.3, tabla 7.1, 5.6.1.2, 5.6.1.3, 5.6.2.1, 5.6.2.8, 5.6.2.9 y 5.6.3.2. RIC N°04, tablas 4.4 y 4.7.')}`;
+    },
+  },
+  {
+    id: 'motor-eficiencia', grupo: 'motores', icon: '🌿', titulo: 'Eficiencia y clase IE', sub: 'Pérdidas, costo y medición en terreno',
+    fields: [
+      { id: 'modo', label: 'Calcular', type: 'seg', options: [['placa', 'Con datos de placa'], ['terreno', 'Medir en terreno']], def: 'placa' },
+      { id: 'unidad', label: 'Potencia en', type: 'seg', options: [['kW', 'kW'], ['HP', 'HP']], def: 'kW' },
+      { id: 'Pot', label: 'Potencia nominal (en el eje)' },
+      { id: 'polos', label: 'Polos', type: 'select', options: [['2', '2 polos (~3.000 rpm)'], ['4', '4 polos (~1.500 rpm)'], ['6', '6 polos (~1.000 rpm)']], def: '4' },
+      { id: 'eta', label: 'Rendimiento de placa (%)', hint: 'En la placa aparece como η, Eff. o rendimiento, a veces con la clase IE.', show: (v) => v.modo === 'placa' },
+      { id: 'carga', label: 'Carga habitual (%)', hint: '100 si trabaja a plena carga.', def: '100', show: (v) => v.modo === 'placa' },
+      { id: 'sistema', label: 'Sistema', type: 'seg', options: [['mono', 'Monofásico'], ['tri', 'Trifásico']], def: 'tri', show: (v) => v.modo === 'terreno' },
+      { id: 'Vm', label: 'Tensión medida (V)', def: '380', show: (v) => v.modo === 'terreno' },
+      { id: 'Im', label: 'Corriente medida (A)', hint: 'Promedio de las tres fases.', show: (v) => v.modo === 'terreno' },
+      { id: 'fpm', label: 'Factor de potencia medido', hint: 'Del analizador o pinza vatimétrica. Si mides los kW directo, ponlos abajo.', show: (v) => v.modo === 'terreno' },
+      { id: 'Pm', label: 'Potencia medida (kW), opcional', show: (v) => v.modo === 'terreno' },
+      { id: 'nPlaca', label: 'Velocidad de placa (rpm)', show: (v) => v.modo === 'terreno' },
+      { id: 'nMedida', label: 'Velocidad medida (rpm)', hint: 'Con tacómetro en el eje.', show: (v) => v.modo === 'terreno' },
+      { id: 'horas', label: 'Horas de uso al año', hint: '8 h × 5 días × 52 semanas ≈ 2.080 h. Un turno continuo ≈ 8.760 h.', def: '4000' },
+      { id: 'precio', label: 'Precio de la energía ($/kWh)', def: '180' },
+    ],
+    ejemplo: { modo: 'placa', unidad: 'kW', Pot: '15', polos: '4', eta: '89,5', carga: '80', horas: '4000', precio: '180' },
+    ejemploTxt: 'Motor antiguo de 15 kW, 4 polos, 89,5 % de rendimiento, trabajando al 80 % de carga.',
+    calc(v) {
+      if (!v.Pot) return null;
+      const PkW = v.unidad === 'HP' ? v.Pot * 0.746 : v.Pot;
+      const polos = Number(v.polos || 4);
+      const nombreIE = (k) => (k ? `IE${k}` : 'bajo IE1');
+      const mins = M.minimosIE({ PkW, polos });
+      const tablaIE = mins ? `<h4>Rendimiento mínimo por clase (${fmt(PkW, 2)} kW, ${polos} polos)</h4>
+        <table class="kv">${mins.map((x, k) => `<tr><td>IE${k + 1}${['', ' estándar', ' alto', ' premium', ' super premium'][k + 1]}</td><td>${fmt(x, 1)} %</td></tr>`).join('')}</table>` : '<p class="note">La tabla IE cubre de 0,75 a 1.000 kW.</p>';
+      if (v.modo === 'terreno') {
+        if ((!v.Pm && (!v.Vm || !v.Im || !v.fpm)) || !v.nPlaca || !v.nMedida) return null;
+        const r = M.eficienciaTerreno({ sistema: v.sistema, V: v.Vm, I: v.Im, fp: v.fpm, Pin: v.Pm, PkW, polos, nPlaca: v.nPlaca, nMedida: v.nMedida });
+        if (r.carga == null) return '<p class="warn">La velocidad de placa debe ser menor que la sincrónica. Revisa los polos.</p>';
+        const k = r.eta != null ? M.claseIE({ PkW, polos, eta: r.eta }) : null;
+        const costo = r.PinkW * (v.horas || 0) * (v.precio || 0);
+        return `<div class="big">η ≈ ${fmt(r.eta, 1)} %</div>
+          <table class="kv"><tr><td>Potencia absorbida</td><td>${fmt(r.PinkW, 2)} kW</td></tr>
+          <tr><td>Velocidad sincrónica</td><td>${fmt(r.ns, 0)} rpm</td></tr>
+          <tr><td>Carga estimada</td><td>${fmt(r.carga * 100, 0)} %</td></tr>
+          <tr><td>Potencia en el eje</td><td>${fmt(r.Peje, 2)} kW</td></tr>
+          <tr><td>Pérdidas</td><td>${fmt(r.perd, 2)} kW</td></tr>
+          ${k ? `<tr><td>Equivale a</td><td>${nombreIE(k.clase)}</td></tr>` : ''}
+          ${costo ? `<tr><td>Costo de energía al año</td><td>$ ${fmt(costo, 0)}</td></tr>` : ''}</table>
+          <p class="formula">Carga = (ns − n medida) / (ns − n placa) · η = P eje / P absorbida</p>
+          ${r.carga < 0.5 ? '<p class="warn-s">Trabaja bajo el 50 % de carga: está sobredimensionado. Su rendimiento y factor de potencia bajan. Si se cambia, conviene uno más chico.</p>' : ''}
+          ${r.carga > 1.05 ? '<p class="warn-s">Trabaja sobre su potencia nominal. Revisa la corriente de cada fase, la tensión y la temperatura.</p>' : ''}
+          ${r.eta != null && (r.eta > 99 || r.eta < 40) ? '<p class="warn">El resultado no es razonable. Revisa las velocidades (mide con el motor caliente y estable) y la potencia absorbida.</p>' : ''}
+          <p class="note">El método del deslizamiento es aproximado (± 5 a 10 %): la velocidad de placa tiene tolerancia y cambia con la tensión. Para más precisión usa un analizador de redes.</p>
+          ${tablaIE}${ref('Clases IE según IEC 60034-30-1 (50 Hz). Valores referenciales: la clase oficial es la que declara el fabricante.')}`;
+      }
+      if (!v.eta) return tablaIE;
+      const carga = (v.carga ?? 100) / 100;
+      const k = M.claseIE({ PkW, polos, eta: v.eta });
+      const r = M.perdidasMotor({ PkW, eta: v.eta, carga, horas: v.horas || 0, precio: v.precio || 0 });
+      const ahorros = mins ? [3, 4].filter((c) => mins[c - 1] > v.eta).map((c) => ({ c, ...M.ahorroCambio({ PkW, etaActual: v.eta, etaNuevo: mins[c - 1], carga, horas: v.horas || 0, precio: v.precio || 0 }) })) : [];
+      return `<div class="big">${k ? nombreIE(k.clase) : '–'} · ${fmt(v.eta, 1)} %</div>
+        <table class="kv"><tr><td>Potencia en el eje</td><td>${fmt(r.Peje, 2)} kW</td></tr>
+        <tr><td>Potencia absorbida</td><td>${fmt(r.Pin, 2)} kW</td></tr>
+        <tr><td>Pérdidas (calor)</td><td>${fmt(r.perd, 2)} kW</td></tr>
+        ${v.horas ? `<tr><td>Energía al año</td><td>${fmt(r.kWhAno, 0)} kWh</td></tr>` : ''}
+        ${r.costoAno ? `<tr><td>Costo de energía al año</td><td>$ ${fmt(r.costoAno, 0)}</td></tr><tr><td>De eso, se pierde en calor</td><td>$ ${fmt(r.costoPerd, 0)}</td></tr>` : ''}</table>
+        <p class="formula">P absorbida = P eje / η · Pérdidas = P absorbida − P eje</p>
+        ${ahorros.length && v.horas && v.precio ? `<h4>Si se cambia por uno más eficiente</h4><table class="kv">${ahorros.map((a) => `<tr><td>A IE${a.c} (${fmt(mins[a.c - 1], 1)} %)</td><td>${fmt(a.kWhAno, 0)} kWh/año · $ ${fmt(a.ahorroAno, 0)}/año</td></tr>`).join('')}</table>
+          <p class="note">Divide el precio del motor nuevo por el ahorro al año para saber en cuántos años se paga.</p>` : ''}
+        ${carga < 0.5 ? '<p class="warn-s">Bajo el 50 % de carga el rendimiento y el factor de potencia bajan: el motor está sobredimensionado.</p>' : ''}
+        <p class="note">El rendimiento de placa es a plena carga. Entre el 75 y el 100 % de carga casi no cambia. Rebobinar un motor suele bajar su rendimiento entre 0,5 y 2 puntos.</p>
+        ${tablaIE}${ref('Clases IE según IEC 60034-30-1 (50 Hz). Valores referenciales: la clase oficial es la que declara el fabricante.')}`;
+    },
+  },
+  {
+    id: 'motor-velocidad', grupo: 'motores', icon: '🔄', titulo: 'Velocidad, deslizamiento y torque', sub: 'rpm, polos, N·m y variador',
+    fields: [
+      { id: 'f', label: 'Frecuencia (Hz)', def: '50', hint: 'Red chilena: 50 Hz. Con variador, la frecuencia de salida.' },
+      { id: 'n', label: 'Velocidad de placa o medida (rpm)' },
+      { id: 'polos', label: 'Polos', type: 'select', options: [['auto', 'Según la velocidad'], ['2', '2'], ['4', '4'], ['6', '6'], ['8', '8']], def: 'auto' },
+      { id: 'unidad', label: 'Potencia en', type: 'seg', options: [['kW', 'kW'], ['HP', 'HP']], def: 'kW' },
+      { id: 'Pot', label: 'Potencia (en el eje), opcional', hint: 'Para calcular el torque.' },
+    ],
+    ejemplo: { f: '50', n: '1460', polos: 'auto', unidad: 'kW', Pot: '7,5' }, ejemploTxt: 'Motor de 7,5 kW con 1.460 rpm en la placa.',
+    calc(v) {
+      if (!v.n || !v.f) return null;
+      const polos = v.polos === 'auto' ? M.polosDesdeVelocidad({ n: v.n, f: v.f }) : Number(v.polos);
+      if (!polos) return '<p class="warn">No encontré polos para esa velocidad. Elige los polos a mano.</p>';
+      const PkW = v.Pot ? (v.unidad === 'HP' ? v.Pot * 0.746 : v.Pot) : null;
+      const r = M.velocidadTorque({ f: v.f, polos, n: v.n, PkW });
+      const s = r.s * 100;
+      return `<div class="big">s = ${fmt(s, 2)} %</div>
+        <table class="kv"><tr><td>Polos</td><td>${polos} (${polos / 2} pares)</td></tr>
+        <tr><td>Velocidad sincrónica</td><td>${fmt(r.ns, 0)} rpm</td></tr>
+        <tr><td>Deslizamiento</td><td>${fmt(r.ns - v.n, 0)} rpm</td></tr>
+        ${r.T != null ? `<tr><td>Torque nominal</td><td>${fmt(r.T, 1)} N·m (${fmt(r.Tkgm, 1)} kgf·m)</td></tr>
+          <tr><td>Torque de partida en estrella-triángulo</td><td>≈ 1/3 del de partida directa</td></tr>` : ''}</table>
+        <p class="formula">ns = 120 · f / p · s = (ns − n) / ns${r.T != null ? ' · T = 9.550 · P(kW) / n' : ''}</p>
+        ${s < 0 ? '<p class="warn">La velocidad es mayor que la sincrónica: funciona como generador o los polos no corresponden.</p>' : s > 8 ? '<p class="warn-s">Deslizamiento alto: motor sobrecargado, tensión baja o barras del rotor dañadas (en motores chicos de hasta 1 kW es normal llegar a 6 u 8 %).</p>' : ''}
+        <h4>Velocidad con variador de frecuencia</h4>
+        <table class="grid"><tr><th>Hz</th><th>rpm aprox.</th></tr>${[25, 30, 40, 50, 60].map((hz) => `<tr><td>${hz}</td><td>${fmt((120 * hz) / polos * (1 - r.s), 0)}</td></tr>`).join('')}</table>
+        <p class="note">Bajo unos 25 Hz el ventilador propio del motor enfría menos: con torque constante por mucho rato puede necesitar ventilación forzada. Sobre 50 Hz el torque disponible baja.</p>`;
+    },
+  },
+  {
+    id: 'motor-partida', grupo: 'motores', icon: '🚦', titulo: 'Tipo de partida', sub: 'Directa, estrella-triángulo, suave, variador',
+    fields: [
+      { id: 'In', label: 'Corriente nominal del motor (A)' },
+      { id: 'kIa', label: 'Corriente de partida directa (veces In)', hint: 'Ia/In de la placa. Si no está, usa 7.', def: '7' },
+      { id: 'lim', label: 'Límite del partidor suave (veces In)', def: '3,5' },
+      { id: 'V', label: 'Tensión de la red (V)', def: '380' },
+    ],
+    ejemplo: { In: '28,5', kIa: '7,2', lim: '3,5', V: '380' }, ejemploTxt: 'Motor de 15 kW a 380 V con 28,5 A de placa e Ia/In = 7,2.',
+    calc(v) {
+      if (!v.In) return null;
+      const r = M.partidaMotor({ In: v.In, kIa: v.kIa || 7, limiteSuave: v.lim || 3.5 });
+      const et = M.elementosEstrellaTriangulo({ In: v.In });
+      return `<div class="big">Directa: ${fmt(r.Idir, 0)} A</div>
+        <table class="grid"><tr><th>Partida</th><th>Corriente</th><th>Torque</th></tr>
+        ${r.filas.map((f) => `<tr><td><b>${f.nombre}</b><small class="min">${f.nota}</small></td><td>${fmt(f.Ia, 0)} A<br><small>${fmt(f.Ia / v.In, 1)} × In</small></td><td>${f.id === 'vdf' ? '≥ 100 %' : `${fmt(f.T * 100, 0)} %`}</td></tr>`).join('')}</table>
+        <p class="note">Torque como porcentaje del torque de partida directa.</p>
+        <h4>Estrella-triángulo: elementos</h4>
+        <table class="kv"><tr><td>Contactor de línea (KM1)</td><td>${fmt(et.linea)} A → ${M.contactorAC3(et.linea)} A AC-3</td></tr>
+        <tr><td>Contactor de triángulo (KM2)</td><td>${fmt(et.triangulo)} A → ${M.contactorAC3(et.triangulo)} A AC-3</td></tr>
+        <tr><td>Contactor de estrella (KM3)</td><td>${fmt(et.estrella)} A → ${M.contactorAC3(et.estrella)} A AC-3</td></tr>
+        <tr><td>Relé térmico (en el triángulo)</td><td>${fmt(et.termico)} A</td></tr>
+        <tr><td>Placa del motor en red de ${fmt(v.V || 380, 0)} V</td><td>${fmt(v.V || 380, 0)}/${fmt((v.V || 380) * Math.sqrt(3), 0)} V (Δ/Y)</td></tr></table>
+        <p class="note">El tiempo en estrella se ajusta hasta que el motor llega a cerca del 80 a 90 % de su velocidad (normalmente 5 a 10 s). KM2 y KM3 nunca deben cerrarse a la vez: llevan enclavamiento eléctrico y, si se puede, mecánico.</p>
+        ${ref('RIC N°07, 5.6.3.1 (tipos de partida), 5.6.3.2 (la distribuidora fija la potencia máxima con partida directa, no menos de 3 kW), 5.6.3.5 (el partidor debe poder abrir la corriente de rotor trabado) y 5.6.1.3 (térmico en el triángulo).')}`;
+    },
+  },
+  {
+    id: 'motor-fp', grupo: 'motores', icon: '🔋', titulo: 'Condensador para el motor', sub: 'Corregir cos φ · RIC N°07 cap. 6',
+    fields: [
+      sistemaField,
+      { id: 'unidad', label: 'Potencia en', type: 'seg', options: [['kW', 'kW'], ['HP', 'HP']], def: 'kW' },
+      { id: 'Pot', label: 'Potencia del motor (en el eje)' },
+      { id: 'eta', label: 'Rendimiento (%)', def: '90' },
+      { id: 'fp1', label: 'Factor de potencia actual', hint: 'De la placa o medido.', def: '0,82' },
+      { id: 'fp2', label: 'Factor de potencia deseado', def: '0,95' },
+      { id: 'V', label: 'Tensión (V)', def: '380' },
+      { id: 'I0', label: 'Corriente en vacío (A), opcional', hint: 'Medida con el motor girando desacoplado. Limita el condensador para que el motor no se autoexcite al desconectarlo.' },
+    ],
+    ejemplo: { sistema: 'tri', unidad: 'kW', Pot: '22', eta: '92', fp1: '0,83', fp2: '0,95', V: '380', I0: '14' },
+    ejemploTxt: 'Compresor de 22 kW a 380 V con cos φ 0,83 y 14 A en vacío.',
+    calc(v) {
+      if (!v.Pot || !v.fp1 || !v.fp2 || !v.V) return null;
+      if (v.fp1 >= v.fp2) return '<p class="note">El factor de potencia actual ya es igual o mayor al deseado: no hace falta condensador.</p>';
+      const PkW = v.unidad === 'HP' ? v.Pot * 0.746 : v.Pot;
+      const r = M.condensadorMotor({ sistema: v.sistema, PkW, eta: v.eta || 100, fp1: v.fp1, fp2: v.fp2, V: v.V, I0: v.I0 });
+      const limitado = r.Qmax != null && r.Qc > r.Qmax;
+      return `<div class="big">${fmt(r.Quso, 2)} kVAr</div>
+        <table class="kv"><tr><td>Calculado para cos φ ${fmt(v.fp2)}</td><td>${fmt(r.Qc, 2)} kVAr</td></tr>
+        ${r.Qmax != null ? `<tr><td>Máximo sin autoexcitación (0,9 · Q vacío)</td><td>${fmt(r.Qmax, 2)} kVAr</td></tr>` : ''}
+        <tr><td>Factor de potencia final</td><td>${fmt(r.fpFinal, 3)}</td></tr>
+        <tr><td>Corriente de línea antes → después</td><td>${fmt(r.Iantes, 1)} → ${fmt(r.Idespues, 1)} A</td></tr>
+        <tr><td>Corriente del condensador</td><td>${fmt(r.Ic, 1)} A</td></tr>
+        <tr><td>Conductor del condensador (≥ 135 %)</td><td>${fmt(r.IcCond, 1)} A</td></tr>
+        ${v.sistema === 'tri' ? `<tr><td>Capacidad por fase en triángulo</td><td>${fmt(r.Cdelta, 1)} µF</td></tr><tr><td>Capacidad por fase en estrella</td><td>${fmt(r.Cestrella, 1)} µF</td></tr>` : `<tr><td>Capacidad</td><td>${fmt(r.Cestrella, 1)} µF</td></tr>`}</table>
+        <p class="formula">Qc = P · (tan φ1 − tan φ2), con P = P eje / η</p>
+        ${limitado ? '<p class="warn-s">Se limitó al máximo para que el motor no se autoexcite. Si necesitas más, compensa en el tablero general con un banco automático.</p>' : ''}
+        ${r.Qmax == null ? '<p class="note">Sin la corriente en vacío no se puede revisar la autoexcitación. Como regla, no pases del 90 % de la reactiva en vacío (aprox. 25 a 35 % de la potencia del motor en kW).</p>' : ''}
+        <ul><li>Si el condensador se conecta después del relé térmico, la corriente por el térmico baja: ajústalo a la corriente nueva (${fmt(r.Idespues, 1)} A).</li>
+        <li>No conectes condensadores en la salida de un variador ni en motores con partida estrella-triángulo sin un contactor propio.</li>
+        <li>El conductor del condensador no puede ser menor que 1/3 de la capacidad del conductor del motor (6.2.4).</li>
+        <li>Debe descargarse a 75 V o menos en 3 minutos (6.2.2) y su carcasa metálica va a tierra (6.1.3).</li></ul>
+        ${ref('RIC N°07, puntos 6.1.3, 6.2.2, 6.2.4, 6.2.5 y 6.2.6.')}`;
+    },
+  },
+  {
+    id: 'motor-desbalance', grupo: 'motores', icon: '⚖️', titulo: 'Desbalance de tensión y corriente', sub: 'NEMA MG 1 · asimetría RIC N°07',
+    fields: [
+      { id: 'V1', label: 'Tensión L1-L2 (V)' }, { id: 'V2', label: 'Tensión L2-L3 (V)' }, { id: 'V3', label: 'Tensión L3-L1 (V)' },
+      { id: 'I1', label: 'Corriente L1 (A), opcional' }, { id: 'I2', label: 'Corriente L2 (A), opcional' }, { id: 'I3', label: 'Corriente L3 (A), opcional' },
+      { id: 'In', label: 'Corriente de placa (A), opcional' },
+    ],
+    ejemplo: { V1: '382', V2: '374', V3: '389', I1: '27,2', I2: '29,8', I3: '25,9', In: '28,5' }, ejemploTxt: 'Motor de 15 kW medido con multímetro y pinza.',
+    calc(v) {
+      const dv = M.desbalance([v.V1, v.V2, v.V3]);
+      const di = M.desbalance([v.I1, v.I2, v.I3]);
+      if (!dv && !di) return null;
+      const f = dv ? M.derrateoDesbalance(dv.pct) : null;
+      const Imax = di ? Math.max(v.I1, v.I2, v.I3) : null;
+      return `${dv ? `<div class="big">Tensión: ${fmt(dv.pct, 2)} % ${ok(dv.pct <= 1, 'Bien', dv.pct <= 2 ? 'Revisar' : 'Alto')}</div>` : ''}
+        <table class="kv">${dv ? `<tr><td>Promedio de tensión</td><td>${fmt(dv.prom, 1)} V</td></tr>
+        <tr><td>Desviación máxima</td><td>${fmt(dv.dev, 1)} V</td></tr>
+        <tr><td>Potencia que puede entregar el motor</td><td>${f == null ? 'No operar (> 5 %)' : `${fmt(f * 100, 0)} %`}</td></tr>
+        <tr><td>Aumento de temperatura aprox.</td><td>${fmt(2 * dv.pct ** 2, 0)} %</td></tr>` : ''}
+        ${di ? `<tr><td>Desbalance de corriente</td><td>${fmt(di.pct, 1)} % ${ok(di.pct <= 10, 'Bien', 'Alto')}</td></tr><tr><td>Corriente promedio</td><td>${fmt(di.prom, 1)} A</td></tr>` : ''}
+        ${di && v.In ? `<tr><td>Fase más cargada vs placa</td><td>${fmt(Imax, 1)} A ${ok(Imax <= v.In * 1.0001, 'Bien', 'Sobre In')}</td></tr>` : ''}</table>
+        <p class="formula">% desbalance = desviación máxima respecto al promedio / promedio × 100</p>
+        <ul><li>Tensión: hasta 1 % es normal. Sobre 1 % hay que reducir la carga del motor según el factor de arriba y sobre 5 % no se debe operar.</li>
+        <li>Un 1 % de desbalance de tensión produce entre 6 y 10 % de desbalance de corriente.</li>
+        <li>Si la corriente alta sigue a la misma línea al rotar las conexiones del motor (L1→L2→L3), el problema viene de la red; si sigue al mismo borne, es el motor.</li>
+        <li>Revisa reaprietes, contactos del contactor picados, fusibles y cargas monofásicas mal repartidas.</li></ul>
+        ${ref('RIC N°07, 5.6.2.8: protección de asimetría obligatoria en motores de 5 HP o más y en motores trifásicos críticos. Factor de reducción según NEMA MG 1.')}`;
+    },
+  },
+  {
+    id: 'motor-megger', grupo: 'motores', icon: '🧪', titulo: 'Aislamiento del motor', sub: 'Megger, índice de polarización, bobinas',
+    fields: [
+      { id: 'Vn', label: 'Tensión nominal del motor (V)', def: '380' },
+      { id: 'T', label: 'Temperatura del bobinado (°C)', def: '20', hint: 'Si el motor estuvo detenido, la del ambiente.' },
+      { id: 'R30', label: 'Lectura a 30 segundos (MΩ), opcional' },
+      { id: 'R1', label: 'Lectura a 1 minuto (MΩ)' },
+      { id: 'R10', label: 'Lectura a 10 minutos (MΩ), opcional' },
+      { id: 'Ru', label: 'Resistencia de bobina U1-U2 (Ω), opcional', hint: 'Con micro-ohmímetro o multímetro en escala baja. Entre fases si no tienes las 6 puntas.' },
+      { id: 'Rv', label: 'Resistencia de bobina V1-V2 (Ω), opcional' },
+      { id: 'Rw', label: 'Resistencia de bobina W1-W2 (Ω), opcional' },
+    ],
+    ejemplo: { Vn: '380', T: '25', R30: '420', R1: '600', R10: '1650', Ru: '1,82', Rv: '1,84', Rw: '1,81' }, ejemploTxt: 'Motor de 380 V medido a 25 °C con megóhmetro de 500 V.',
+    calc(v) {
+      const db = M.desbalance([v.Ru, v.Rv, v.Rw]);
+      if (v.R1 == null && !db) return `<p class="placeholder">Ingresa las lecturas para ver el resultado.</p><p>Tensión de ensayo recomendada: <b>${M.tensionEnsayoMotor(v.Vn || 380)}</b></p>`;
+      const r = M.evaluarAislamientoMotor({ Vn: v.Vn || 380, R1: v.R1, R30: v.R30, R10: v.R10, T: v.T ?? 40 });
+      return `${r.R40 != null ? `<div class="big">${fmt(r.R40, 1)} MΩ a 40 °C ${ok(r.cumple, 'Cumple', 'Bajo')}</div>` : ''}
+        <table class="kv"><tr><td>Tensión de ensayo</td><td>${r.ensayo}</td></tr>
+        ${r.R40 != null ? `<tr><td>Mínimo recomendado</td><td>${fmt(r.minimo)} MΩ</td></tr>` : ''}
+        ${r.DAR != null ? `<tr><td>Índice de absorción DAR (1 min / 30 s)</td><td>${fmt(r.DAR, 2)} · ${r.nivelDAR}</td></tr>` : ''}
+        ${r.IP != null ? `<tr><td>Índice de polarización IP (10 min / 1 min)</td><td>${fmt(r.IP, 2)} · ${r.nivelIP} ${ok(r.IP >= 2, 'OK', 'Bajo')}</td></tr>` : ''}
+        ${db ? `<tr><td>Desbalance de resistencia de bobinas</td><td>${fmt(db.pct, 1)} % ${ok(db.pct <= 2, 'Bien', db.pct <= 5 ? 'Revisar' : 'Falla')}</td></tr>` : ''}</table>
+        <p class="formula">R40 = R · 0,5^((40 − T) / 10) · IP = R10min / R1min</p>
+        ${r.ipNoAplica ? '<p class="note">Sobre 5.000 MΩ el IP puede no ser representativo: basta con el valor de 1 minuto.</p>' : ''}
+        ${r.cumple === false ? '<p class="warn">Aislamiento bajo: no energices. Seca el motor (horno, resistencia calefactora o baja tensión) y vuelve a medir. Si no sube, va a rebobinado.</p>' : ''}
+        <ul><li>IP menor a 2 o DAR menor a 1,25 indica humedad, suciedad o aislamiento envejecido.</li>
+        <li>Desbalance de bobinas sobre 2 % indica espiras en corto, conexión floja o bobina cortada (sobre 5 % es falla).</li>
+        <li>Desconecta el motor del variador, partidor suave y condensadores antes de medir. Mide cada fase contra carcasa y entre fases si tiene las 6 puntas.</li>
+        <li>Al terminar, descarga el bobinado a tierra al menos 4 veces el tiempo que duró la prueba.</li>
+        <li>Anota temperatura y lecturas en la ficha: lo que más sirve es comparar con las mediciones anteriores del mismo motor.</li></ul>
+        ${ref('Criterios de IEEE 43 (aislamiento de máquinas rotatorias). Para circuitos de la instalación usa la calculadora de resistencia de aislamiento (RIC N°19, tabla 19.1).')}`;
+    },
+  },
+  {
+    id: 'motor-mono', grupo: 'motores', icon: '🌀', titulo: 'Motor monofásico: condensador', sub: 'Probar µF de partida y marcha',
+    fields: [
+      { id: 'tipoC', label: 'Condensador', type: 'seg', options: [['marcha', 'De marcha (permanente)'], ['partida', 'De partida']], def: 'marcha' },
+      { id: 'Cn', label: 'Capacidad de la etiqueta (µF)', hint: 'Si dice un rango, por ejemplo 108-130 µF, pon el valor del medio.' },
+      { id: 'modo', label: 'Medir con', type: 'seg', options: [['capacimetro', 'Capacímetro'], ['vi', 'Tensión y corriente']], def: 'capacimetro' },
+      { id: 'Cm', label: 'Capacidad medida (µF)', show: (v) => v.modo === 'capacimetro' },
+      { id: 'Vc', label: 'Tensión aplicada (V)', def: '220', show: (v) => v.modo === 'vi' },
+      { id: 'Ic', label: 'Corriente por el condensador (A)', show: (v) => v.modo === 'vi' },
+      { id: 'f', label: 'Frecuencia (Hz)', def: '50', show: (v) => v.modo === 'vi' },
+    ],
+    ejemplo: { tipoC: 'marcha', Cn: '30', modo: 'vi', Vc: '220', Ic: '1,85', f: '50' }, ejemploTxt: 'Condensador de marcha de 30 µF de una bomba, probado a 220 V con pinza.',
+    calc(v) {
+      const Cm = v.modo === 'vi' ? (v.Vc && v.Ic ? M.capacidadMedida({ V: v.Vc, I: v.Ic, f: v.f || 50 }) : null) : v.Cm;
+      if (!Cm) return null;
+      const tol = v.tipoC === 'marcha' ? [-5, 5] : [-10, 20];
+      const dif = v.Cn ? ((Cm - v.Cn) / v.Cn) * 100 : null;
+      const bien = dif == null ? null : dif >= tol[0] && dif <= tol[1];
+      return `<div class="big">${fmt(Cm, 1)} µF ${bien == null ? '' : ok(bien, 'Bien', 'Cambiar')}</div>
+        <table class="kv">${dif != null ? `<tr><td>Diferencia con la etiqueta</td><td>${fmt(dif, 1)} %</td></tr>` : ''}
+        <tr><td>Tolerancia habitual</td><td>${tol[0]} % a +${tol[1]} %</td></tr></table>
+        ${v.modo === 'vi' ? '<p class="formula">C = I / (2 · π · f · V)</p>' : ''}
+        <ul><li>Descarga el condensador con una resistencia (por ejemplo 20 kΩ, 5 W) antes de tocarlo o medirlo.</li>
+        <li>${v.tipoC === 'marcha' ? 'El de marcha queda conectado siempre: si baja su capacidad, el motor se calienta, pierde fuerza y zumba.' : 'El de partida solo actúa unos segundos: si está malo, el motor zumba y no arranca, o arranca solo si se le gira el eje con la mano.'}</li>
+        <li>Cámbialo por uno de la misma capacidad y de igual o mayor tensión (los de marcha, normalmente 400 o 450 V CA). Si está hinchado, con fuga o huele a quemado, cámbialo aunque mida bien.</li>
+        ${v.modo === 'vi' ? '<li>La prueba con tensión dura pocos segundos y con el condensador solo, en serie con un fusible. Hazla con cuidado y fuera del motor.</li>' : ''}
+        ${v.tipoC === 'partida' ? '<li>Si el de partida se quema seguido, revisa el interruptor centrífugo o el relé de partida: puede que no esté desconectándolo.</li>' : ''}</ul>`;
     },
   },
   {
@@ -775,6 +1086,73 @@ const CALCS = [
 const swatch = (css) => `<span class="sw" style="background:${css.length > 1 ? `repeating-linear-gradient(135deg, ${css[0]} 0 6px, ${css[1]} 6px 12px)` : css[0]}"></span>`;
 const REFS = [
   {
+    id: 'motor-checklist', grupo: 'motores', icon: '✅', titulo: 'Checklist de mantenimiento', sub: 'Motores y partidores · RIC N°07 y N°17',
+    html: () => {
+      const marcados = state['motor-checklist'] || {};
+      const total = M.CHECKLIST_MOTOR.reduce((a, s) => a + s.items.length, 0);
+      const hechos = Object.values(marcados).filter(Boolean).length;
+      return `<section class="result checklist">
+        <p class="note">Marca cada punto a medida que lo revisas. Queda guardado en el teléfono hasta que toques <i>Empezar otra revisión</i>.</p>
+        <div class="big" id="ck-cont">${hechos} de ${total}</div>
+        ${M.CHECKLIST_MOTOR.map((s, i) => `<h4>${s.titulo}</h4>${s.items.map(([t, r], j) => `<label class="ck"><input type="checkbox" data-ck="${i}-${j}" ${marcados[`${i}-${j}`] ? 'checked' : ''}><span>${t}${r ? `<small class="min">📘 ${r}</small>` : ''}</span></label>`).join('')}`).join('')}
+        <div class="actions"><button type="button" id="ck-reset" class="ghost">Empezar otra revisión</button></div>
+        ${ref('RIC N°17 (operación y mantenimiento) y RIC N°07 (instalación de equipos). Sigue siempre el manual del fabricante.')}</section>`;
+    },
+    despues(el, rehacer) {
+      el.addEventListener('change', (e) => {
+        const k = e.target.dataset.ck;
+        if (!k) return;
+        state['motor-checklist'] ??= {};
+        state['motor-checklist'][k] = e.target.checked;
+        save();
+        const total = M.CHECKLIST_MOTOR.reduce((a, s) => a + s.items.length, 0);
+        $('#ck-cont').textContent = `${Object.values(state['motor-checklist']).filter(Boolean).length} de ${total}`;
+      });
+      $('#ck-reset').onclick = (e) => {
+        if (e.target.dataset.conf !== '1') { e.target.dataset.conf = '1'; e.target.textContent = 'Toca otra vez para desmarcar todo'; return; }
+        delete state['motor-checklist']; save(); rehacer();
+      };
+    },
+  },
+  {
+    id: 'motor-conexiones', grupo: 'motores', icon: '🔌', titulo: 'Conexiones y planos de mando', sub: 'Bornes Y/Δ, contactos y letras',
+    html: () => `<section class="result">
+      <h4>Bornera del motor trifásico (6 bornes)</h4>
+      <table class="grid"><tr><th>Conexión</th><th>Puentes</th><th>Red a</th></tr>
+      <tr><td><b>Estrella (Y)</b></td><td>U2 – V2 – W2 unidos. La red entra a U1, V1, W1.</td><td>La tensión mayor de la placa</td></tr>
+      <tr><td><b>Triángulo (Δ)</b></td><td>U1–W2, V1–U2, W1–V2. La red entra a U1, V1, W1.</td><td>La tensión menor de la placa</td></tr></table>
+      <ul><li>Placa 220/380 V Δ/Y: en red de 380 V va en <b>estrella</b>. No sirve para partida estrella-triángulo.</li>
+        <li>Placa 380/660 V Δ/Y: en red de 380 V va en <b>triángulo</b>. Sirve para partida estrella-triángulo.</li>
+        <li>Para invertir el giro se intercambian dos fases cualquiera de la alimentación.</li>
+        <li>En bornes antiguos: U-V-W = X-Y-Z o 1-2-3 / 4-5-6.</li></ul>
+      <h4>Numeración de contactos (IEC 60947 / EN 50005)</h4>
+      <table class="grid"><tr><th>Bornes</th><th>Qué es</th></tr>
+      <tr><td>1-2, 3-4, 5-6</td><td>Contactos principales (fuerza): 1, 3, 5 entrada de la red; 2, 4, 6 salida al motor</td></tr>
+      <tr><td>A1-A2</td><td>Bobina del contactor o relé</td></tr>
+      <tr><td>13-14, 43-44</td><td>Contacto auxiliar normalmente abierto (NA). Termina en 3-4</td></tr>
+      <tr><td>21-22, 31-32</td><td>Contacto auxiliar normalmente cerrado (NC). Termina en 1-2</td></tr>
+      <tr><td>95-96</td><td>Contacto NC del relé térmico: corta la bobina por sobrecarga</td></tr>
+      <tr><td>97-98</td><td>Contacto NA del relé térmico: señal o luz de falla</td></tr>
+      <tr><td>15-16-18</td><td>Contacto temporizado de un timer (conmutado)</td></tr></table>
+      <p class="note">La primera cifra de un auxiliar es su número de orden y la segunda su función: 1-2 NC, 3-4 NA, 5-6 NC temporizado, 7-8 NA temporizado.</p>
+      <h4>Letras en los planos (IEC 81346)</h4>
+      <table class="grid"><tr><th>Letra</th><th>Elemento</th></tr>
+      <tr><td>Q</td><td>Interruptor, automático, guardamotor, contactor de fuerza (QA)</td></tr>
+      <tr><td>K, KM</td><td>Contactor o relé (KM1 línea, KM2 triángulo, KM3 estrella; KT temporizador)</td></tr>
+      <tr><td>F</td><td>Protección: fusible, relé térmico (F, FR), diferencial</td></tr>
+      <tr><td>S</td><td>Pulsador o selector (S0 parada, S1 partida)</td></tr>
+      <tr><td>H, P</td><td>Luz piloto o indicador</td></tr>
+      <tr><td>M</td><td>Motor</td></tr>
+      <tr><td>T</td><td>Transformador de control</td></tr>
+      <tr><td>X</td><td>Regleta de bornes</td></tr></table>
+      <h4>Cómo leer una partida directa con autorretención</h4>
+      <ol><li>Circuito de fuerza: red → automático o guardamotor (Q1) → contactor (KM1, bornes 1-3-5 a 2-4-6) → relé térmico (F1) → motor (M).</li>
+        <li>Mando: fase → parada S0 (NC) → partida S1 (NA) → bobina KM1 (A1-A2) → 95-96 del térmico → neutro.</li>
+        <li>El auxiliar 13-14 de KM1 va en paralelo con S1: al soltar el pulsador, la bobina sigue alimentada (autorretención).</li>
+        <li>S0 o el 95-96 del térmico cortan la bobina y el motor se detiene. Tras un corte de luz no vuelve a partir solo (RIC N°07, 5.6.3.14).</li></ol>
+      ${ref('RIC N°07, 5.6.3 (partidores e interruptores) y 5.6.4 (circuitos de control). Simbología de planos en el anexo 18.3 del RIC N°18.')}</section>`,
+  },
+  {
     id: 'colores', icon: '🎨', titulo: 'Colores de conductores', sub: 'Código RIC N°04 y el importado',
     html: () => `<section class="result">
       <h4>Código chileno (RIC N°04, 5.32)</h4>
@@ -815,6 +1193,7 @@ function vistaRef(r) {
   $('#title').textContent = r.titulo;
   $('#back').hidden = false;
   app.innerHTML = r.html();
+  r.despues?.(app, () => vistaRef(r));
 }
 
 function tablaSuelos() {
@@ -829,6 +1208,7 @@ const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); }
 
 const GRUPOS_HOME = [
   { id: 'ric', titulo: '⚡ Electricidad (RIC)' },
+  { id: 'motores', titulo: '⚙️ Motores y mantenimiento' },
   { id: 'fv', titulo: '☀️ Fotovoltaica (RGR N°02)' },
   { id: 'clima', titulo: '❄️ Climatización' },
   { id: 'ref', titulo: '📖 Referencias rápidas' },
@@ -839,7 +1219,7 @@ function home() {
   $('#title').textContent = 'Calculadoras RIC';
   $('#back').hidden = true;
   const grupos = GRUPOS_HOME.map((g) => {
-    const items = [...CALCS.filter((c) => (c.grupo || 'ric') === g.id), ...(g.id === 'ref' ? REFS : [])];
+    const items = [...CALCS.filter((c) => (c.grupo || 'ric') === g.id), ...REFS.filter((r) => (r.grupo || 'ref') === g.id)];
     return `<h2 class="grupo-h">${g.titulo}</h2><div class="tiles">${items.map(tile).join('')}</div>`;
   }).join('');
   app.innerHTML = `<div id="aviso-app"></div><p class="intro">Cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC.</p>
@@ -847,10 +1227,12 @@ function home() {
     <a class="hero fv-hero" href="#/instalacion-fv"><span class="ic">☀️</span><span><b>Nueva instalación fotovoltaica</b><small>Desde el consumo: paneles, strings, inversor, cables y protecciones CC y CA según RGR N°02, documentos del TE4 y cotización.</small></span></a>
     <a class="hero cot-hero" href="#/cotizaciones"><span class="ic">🧾</span><span><b>Cotizaciones</b><small>Arma cotizaciones profesionales de instalaciones y mantenciones, con IVA o boleta de honorarios, y envíalas en PDF.</small></span></a>
     <a class="hero memo-hero" href="#/memoria"><span class="ic">📐</span><span><b>Memoria de cálculo</b><small>Industrias, comercios y viviendas: cuadro de cargas, factor de potencia, alimentadores, cortocircuito, canalizaciones y puesta a tierra, con PDF.</small></span></a>
+    <a class="hero verif-hero" href="#/verificacion"><span class="ic">📋</span><span><b>Informes de verificación</b><small>Checklists editables de verificación inicial (RIC N°19) y de puesta a tierra (RIC N°06), con mediciones, fotos y PDF.</small></span></a>
     <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
     <div class="atajos">
       <a href="#/biblioteca"><span class="ic">📚</span><b>Biblioteca</b><small>Pliegos RIC y RGR</small></a>
       <a href="#/clientes"><span class="ic">👥</span><b>Clientes</b><small>Contactos y cotizaciones</small></a>
+      <a href="#/cobros"><span class="ic">💵</span><b>Cobros</b><small>Pagos y deudas por obra</small></a>
       <a href="#/historial"><span class="ic">🕘</span><b>Historial</b><small>Cálculos guardados</small></a>
       <a href="#/respaldo"><span class="ic">💾</span><b>Respaldo</b><small>Guarda tus datos en el PC</small></a>
     </div>
@@ -1012,6 +1394,8 @@ function route() {
   $('#hist').hidden = id === 'historial';
   if (id.startsWith('cotizaciones')) { $('#back').hidden = false; rutaCotizaciones(app, id.split('/')[1], { state, setTitle }); }
   else if (id.startsWith('clientes')) { $('#back').hidden = false; rutaClientes(app, id.split('/')[1], { state, setTitle }); }
+  else if (id.startsWith('cobros')) { $('#back').hidden = false; rutaCobros(app, id.split('/')[1], { setTitle }, params); }
+  else if (id.startsWith('verificacion')) { $('#back').hidden = false; rutaVerificacion(app, id.split('/')[1], { setTitle }, params); }
   else if (id === 'preguntas') { $('#back').hidden = false; vistaBuscador(app, setTitle, { q: params.get('q') || '', pliego: params.get('p') }); }
   else if (id === 'biblioteca') { $('#back').hidden = false; vistaBiblioteca(app, setTitle); }
   else if (id === 'historial') { $('#back').hidden = false; vistaHistorial(app, state, save, setTitle, CALCS); }
@@ -1029,6 +1413,8 @@ function atras() {
   const h = location.hash;
   if (h.startsWith('#/cotizaciones/')) return destinoAtras();
   if (/^#\/clientes\/./.test(h)) return '#/clientes';
+  if (/^#\/cobros\/./.test(h)) return '#/cobros';
+  if (/^#\/verificacion\/./.test(h)) return '#/verificacion';
   if (h.startsWith('#/preguntas?p=') && history.length > 1) { history.back(); return null; }
   return '';
 }
