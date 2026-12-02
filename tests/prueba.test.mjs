@@ -107,3 +107,14 @@ test('la clave privada nunca está en el repositorio', () => {
     assert.doesNotMatch(txt, /[A-Za-z0-9+/]{86}==/, `posible clave privada en ${f}`);
   }
 });
+
+test('la versión de prueba no avisa actualizaciones; la normal sí', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const leer = () => fs.readFileSync(new URL('../www/nativo.js', import.meta.url), 'utf8');
+  const www = new URL('../tools/www.mjs', import.meta.url).pathname;
+  execFileSync(process.execPath, [www], { env: { ...process.env, PRUEBA: '1' }, stdio: 'ignore' });
+  assert.match(leer(), /versionNueva\(\) \{\n  return null;/);
+  const { PRUEBA, ...sinPrueba } = process.env;
+  execFileSync(process.execPath, [www], { env: sinPrueba, stdio: 'ignore' });
+  assert.doesNotMatch(leer(), /versionNueva\(\) \{\n  return null;/);
+});

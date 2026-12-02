@@ -25,6 +25,12 @@ if (PRUEBA) {
   const inyectar = '<script src="vendor/nacl.min.js"></script>\n<script type="module" src="prueba-licencia.js"></script>\n';
   html = html.replace('<script type="module" src="app.js"></script>', inyectar + '<script type="module" src="app.js"></script>');
   fs.writeFileSync(idx, html);
+  // Sin aviso de actualización: la app de prueba no debe mandar a instalar la versión oficial (sin código).
+  const nat = path.join(destino, 'nativo.js');
+  const original = fs.readFileSync(nat, 'utf8');
+  const sinAviso = original.replace('export async function versionNueva() {', 'export async function versionNueva() {\n  return null;');
+  if (sinAviso === original) throw new Error('No se pudo desactivar el aviso de actualización en la versión de prueba');
+  fs.writeFileSync(nat, sinAviso);
   console.log('www/: versión de PRUEBA (activación con código que caduca)');
 }
 console.log(`www/: ${archivos.length} archivos y ${carpetas.join(', ')}`);
