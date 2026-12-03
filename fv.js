@@ -405,10 +405,10 @@ export function ladoCA({ Pac, Iac, sistema = 'mono', L = 0, P, inyeccionDC = fal
 }
 
 // ---------- Exigencias de la instalación y del trámite ----------
-export function exigenciasFV({ P, Pac, Ldc = 0, Lac = 0 }) {
+export function exigenciasFV({ P, Pac, Ldc = 0, Lac = 0, nInv = 1 }) {
   return {
     afciLargo: Ldc > 80, // del AFCI al último módulo, máximo 80 m de conductor CC (punto 12)
-    modbus: Pac > 5, // inversores sobre 5 kW (o EG con varios inversores sobre 20 kW)
+    modbus: Pac > 5 || (nInv > 1 && Pac * nInv > 20), // inversores sobre 5 kW, o EG con varios inversores sobre 20 kW (punto 12)
     tableroFV: Lac > 30, // inversor a más de 30 m de sus protecciones de CA
     sobreLimite: P > 300, // net billing hasta 300 kW
   };

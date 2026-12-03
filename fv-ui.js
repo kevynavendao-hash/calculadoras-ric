@@ -276,9 +276,9 @@ function resultado(r, s) {
       <tr><td>Cortocircuito por MPPT (${cfg.Np} × Isc) ≤ ${fmt(inv.IscMppt || inv.ImaxMppt)} A${inv.IscMppt ? '' : ' <small>(corriente máx.)</small>'}</td><td>${fmt(invr.Ient, 1)} A ${ok(invr.ok.corriente)}</td></tr>
     </table>
     ${invr.ok.operacion === false ? `<p class="warn-s">La corriente de trabajo de cada MPPT pasa la máxima del inversor: el inversor la limita y en las horas de más sol se pierde algo de energía.</p>` : ''}
-    <p class="note">El inversor debe estar autorizado por la SEC (IEC 62109-1 y 62109-2 o UL 1741), con protección anti-isla (IEC 62116) y detección e interrupción de arco eléctrico (AFCI, IEC 63027 o UL 1699B). Desde el 1 de enero de 2026 la SEC solo acepta inversores con AFCI en el TE4.${exig.modbus ? ' Sobre 5 kW debe tener comunicación Modbus (RTU, TCP/IP o RS485) o IEC 61850.' : ''}</p>
+    <p class="note">El inversor debe estar autorizado por la SEC (IEC 62109-1 y 62109-2 o UL 1741), con protección anti-isla (IEC 62116) y detección e interrupción de arco eléctrico (AFCI, IEC 63027 o UL 1699B). Desde el 1 de enero de 2026 la SEC solo acepta inversores con AFCI integrado en el TE4: las autorizaciones de inversores sin AFCI vencieron el 31 de diciembre de 2025 (REX N°33.038/2025). Un inversor sin AFCI solo se acepta como proyecto especial aprobado antes por la SEC (punto 5.13), con un AFCI externo, justificación técnica, planos y especificaciones de esa protección.${exig.modbus ? ' Sobre 5 kW por inversor (o sobre 20 kW sumando varios inversores) debe tener comunicación Modbus (RTU, TCP/IP o RS485) o IEC 61850.' : ''}</p>
     ${exig.afciLargo ? '<p class="warn-s">Entre el AFCI y el último módulo no puede haber más de 80 m de conductor de CC, salvo que el fabricante acredite más.</p>' : ''}
-    ${ref('RGR N°02/2024, puntos 9, 10 y 12.')}
+    ${ref('RGR N°02/2024 (V11, con REX N°33.038/2025), puntos 9, 10 y 12.')}
   </div>
 
   <div class="result">
@@ -297,6 +297,7 @@ function resultado(r, s) {
       <li>Cable H1Z2Z2-K (UNE-EN 50618) de cobre estañado, 1 kV CA y 1,8 kV CC; positivo <b>rojo</b>, negativo <b>negro</b> y tierra verde o verde/amarillo.</li>
       <li>Mínimo 2,5 mm² en conductores activos y 4 mm² en el de tierra (2,5 mm² si va canalizado).</li>
       <li>Canalizado según RIC N°04, nunca directo sobre el techo; tubería no metálica al sol solo si está aprobada para radiación UV. El cableado de CC no pasa por tableros de CA.</li>
+      <li>Positivo y negativo pueden ir juntos en la misma canalización solo si es tubería metálica, o en canalización no metálica si el inversor tiene detección e interrupción de arco (AFCI) y se cumplen las restricciones del punto 11.4 (REX N°33.038/2025, punto 11.3).</li>
       ${prot.requiereFusibles ? '<li>Caja de conexión (junction box) con seccionador bajo carga, DPS tipo 2 y fusibles o interruptores de CC en los polos positivo y negativo de cada string; IP65 (IP54 bajo techo) y resistente a UV.</li>' : '<li>Si el inversor no trae seccionador, DPS y protección por string, van en una caja de conexión IP65 (IP54 bajo techo).</li>'}
       <li>Fusibles gPV según IEC 60269-6 y portafusibles según IEC 60947-3; protecciones de CC en un tablero de CC, separado del de CA.</li>
     </ul>
@@ -317,12 +318,13 @@ function resultado(r, s) {
     </table>
     <ul class="small">
       <li>Diferencial de ${ac.IDn} mA como máximo para ${r.P <= 5 ? 'hasta 5 kW' : r.P <= 10 ? 'más de 5 y hasta 10 kW' : 'más de 10 y hasta 300 kW'}. Tipo ${ac.tipoDif}${ac.tipoDif === 'B' ? ' porque el inversor puede inyectar más de 1 % de CC' : ' si el inversor inyecta 1 % de CC o menos; si inyecta más, tipo B'}. Uno por circuito fotovoltaico.</li>
+      <li>Aunque el fabricante del inversor recomiende un diferencial de mayor sensibilidad (más mA), manda el máximo de la RGR. Los disparos intempestivos se evitan eligiendo bien el tipo (A o B) y con selectividad, nunca subiendo los mA (REX N°33.038/2025, punto 14.16).</li>
       <li>El interruptor general debe ser manual, con indicador On-Off visible y capacidad de ruptura mayor que el cortocircuito que informe la distribuidora en el punto de conexión.</li>
       <li>La caída entre el empalme y la protección RI debe ser menor a 3 %: si el tablero está lejos del empalme, súmale la caída de ese tramo.</li>
       ${exig.tableroFV ? '<li><b>El inversor está a más de 30 m de sus protecciones de CA:</b> instala un tablero de distribución fotovoltaica cerca del inversor.</li>' : ''}
       <li>La conexión a la instalación de consumo se hace en un tablero, a través de barras. La generación total no puede superar la capacidad del alimentador entre el tablero general y el empalme.</li>
     </ul>
-    ${ref('RGR N°02/2024, puntos 11 y 14.')}
+    ${ref('RGR N°02/2024 (V11, con REX N°33.038/2025), puntos 11 y 14.16.')}
   </div>
 
   <div class="result">

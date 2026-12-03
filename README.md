@@ -83,8 +83,19 @@ Pestaña ☀️ de *Nueva instalación* (`#/instalacion-fv`). Con el consumo men
 - Lado CA (punto 14): interruptor general bipolar o tetrapolar para 1,25 veces la corriente del inversor, diferencial de 30, 100 o 300 mA según la potencia (hasta 5 kW, hasta 10 kW, hasta 300 kW) y tipo A o B según la inyección de CC, conductor según RIC N°04 tabla 4.4 con caída menor a 3 % y tierra mínima de 4 mm²; tablero fotovoltaico si el inversor queda a más de 30 m.
 - Montaje del inversor, puesta a tierra y rotulación (puntos 12, 17 y 18), y documentos del TE4 según la tabla N°1 de la RGR N°01/2024 (memoria explicativa desde 10 kW, cálculo estructural desde 30 kW).
 - Lista de materiales y botón para crear la cotización con materiales, mano de obra y trámite TE4.
+- Actualizado con la RGR N°02/2024 V11 y la REX N°33.038/2025: desde el 01-01-2026 solo inversores con AFCI integrado (o proyecto especial con AFCI externo), Modbus sobre 5 kW por inversor o 20 kW sumando varios, canalización conjunta de CC (punto 11.3) y sensibilidad del diferencial según potencia (punto 14.16).
 
 Lógica en `fv.js` (`fvInstalacion`, `configurarStrings`, `ladoCA`, `documentosTE4`, `materialesFV`) e interfaz en `fv-ui.js`.
+
+## Baterías (RGR N°06/2024 v4)
+
+- **Baterías: ubicación y banco:** ubicación permitida según lugar, química y kWh (litio hasta 20 kWh dentro de la vivienda, RF60/RF120, distancias de 600 y 1200 mm, IP55 a la intemperie), clase de tensión del banco (hasta 60 V, 60 a 120 V y sobre 120 V CC con medidas adicionales, REX N°33.038/2025), energía utilizable con DoD de 90 % (litio) u 80 % (plomo) y módulos en paralelo según la corriente del inversor (anexo D 4.1). En `bess.js`.
+- **Baterías de plomo: carga y ventilación:** corriente de carga máxima 2 · I10, tensiones de absorción, flotación y compensación del banco, y caudal y área de ventilación para mantener el hidrógeno bajo 2 % (anexo C).
+
+## Electromovilidad (RIC N°15, 2024)
+
+- **Cargador de vehículo eléctrico:** circuito exclusivo con protección a 1,10 · In, polos, diferencial según modo de carga (tipo B, o tipo A 30 mA con RDC-DD de 6 mA; 300 mA sobre 100 kW), conductor por corriente y caída, aislación 450/750 V o 0,6/1 kV, IP/IK, conexión a tablero existente o nuevo (termografía sobre 10 kW), montaje e iluminación. En `ev.js`.
+- **Alimentador y trámite TE6:** potencia instalada y demanda con los factores de la tabla N°15.1 cuando hay gestión de carga, alimentador de cobre de mínimo 4 mm², y lista de errores frecuentes del TE6 según la guía de la SEC.
 
 ## Aire acondicionado
 
