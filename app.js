@@ -1571,7 +1571,17 @@ function compute(calc) {
   if (hb) hb.hidden = !html || !$('#res .big');
 }
 
+// Algunos WebView de Android dejan restos de la pantalla anterior (por ejemplo tarjetas del inicio) al cambiar el
+// contenido: se sube al inicio antes de dibujar y después se fuerza a repintar la página completa.
+function repintar() {
+  requestAnimationFrame(() => {
+    app.style.transform = 'translateZ(0)';
+    requestAnimationFrame(() => { app.style.transform = ''; });
+  });
+}
+
 function route() {
+  window.scrollTo(0, 0);
   const [id, qs] = location.hash.replace(/^#\/?/, '').split('?');
   const params = new URLSearchParams(qs || '');
   const setTitle = (x) => { $('#title').textContent = x; };
@@ -1592,6 +1602,7 @@ function route() {
   else if (refv) vistaRef(refv);
   else calc ? view(calc) : home();
   window.scrollTo(0, 0);
+  repintar();
 }
 
 // A dónde vuelve la flecha ‹
