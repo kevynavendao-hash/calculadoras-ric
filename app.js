@@ -19,6 +19,7 @@ import * as EV from './ev.js';
 import * as BESS from './bess.js';
 import { rutaCobros } from './cobros-ui.js';
 import { rutaVerificacion } from './verificacion-ui.js';
+import { rutaPartidas } from './partidas-ui.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -1403,6 +1404,7 @@ function home() {
     <a class="hero" href="#/instalacion"><span class="ic">🏗️</span><span><b>Nueva instalación</b><small>Responde unas preguntas y obtén circuitos, protecciones, tablero, conductores, ductos y materiales según RIC.</small></span></a>
     <a class="hero fv-hero" href="#/instalacion-fv"><span class="ic">☀️</span><span><b>Nueva instalación fotovoltaica</b><small>Desde el consumo: paneles, strings, inversor, cables y protecciones CC y CA según RGR N°02, documentos del TE4 y cotización.</small></span></a>
     <a class="hero cot-hero" href="#/cotizaciones"><span class="ic">🧾</span><span><b>Cotizaciones</b><small>Arma cotizaciones profesionales de instalaciones y mantenciones, con IVA o boleta de honorarios, y envíalas en PDF.</small></span></a>
+    <a class="hero pt-hero" href="#/partidas"><span class="ic">🧮</span><span><b>¿Cuánto cobrar? Cotizar por partidas</b><small>Zanjas por metro, puntos, tableros, empalmes, cargadores, solar, puesta a tierra, motores y más: precio, lo que exige el RIC y cotización en PDF.</small></span></a>
     <a class="hero memo-hero" href="#/memoria"><span class="ic">📐</span><span><b>Memoria de cálculo</b><small>Industrias, comercios y viviendas: cuadro de cargas, factor de potencia, alimentadores, cortocircuito, canalizaciones y puesta a tierra, con PDF.</small></span></a>
     <a class="hero verif-hero" href="#/verificacion"><span class="ic">📋</span><span><b>Informes de verificación</b><small>Checklists editables de verificación inicial (RIC N°19) y de puesta a tierra (RIC N°06), con mediciones, fotos y PDF.</small></span></a>
     <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
@@ -1591,6 +1593,7 @@ function route() {
   if (id.startsWith('cotizaciones')) { $('#back').hidden = false; rutaCotizaciones(app, id.split('/')[1], { state, setTitle }); }
   else if (id.startsWith('clientes')) { $('#back').hidden = false; rutaClientes(app, id.split('/')[1], { state, setTitle }); }
   else if (id.startsWith('cobros')) { $('#back').hidden = false; rutaCobros(app, id.split('/')[1], { setTitle }, params); }
+  else if (id.startsWith('partidas')) { $('#back').hidden = false; rutaPartidas(app, id.split('/')[1], { setTitle }); }
   else if (id.startsWith('verificacion')) { $('#back').hidden = false; rutaVerificacion(app, id.split('/')[1], { setTitle }, params); }
   else if (id === 'preguntas') { $('#back').hidden = false; vistaBuscador(app, setTitle, { q: params.get('q') || '', pliego: params.get('p') }); }
   else if (id === 'biblioteca') { $('#back').hidden = false; vistaBiblioteca(app, setTitle); }
@@ -1611,6 +1614,7 @@ function atras() {
   if (h.startsWith('#/cotizaciones/')) return destinoAtras();
   if (/^#\/clientes\/./.test(h)) return '#/clientes';
   if (/^#\/cobros\/./.test(h)) return '#/cobros';
+  if (/^#\/partidas\/./.test(h)) return '#/partidas';
   if (/^#\/verificacion\/./.test(h)) return '#/verificacion';
   if (h.startsWith('#/preguntas?p=') && history.length > 1) { history.back(); return null; }
   return '';

@@ -305,3 +305,12 @@ details.metodo{margin:10px 0;font-size:14px}details.metodo p{margin:6px 0}
 #actualizar-gate p{margin:0;max-width:30rem;line-height:1.5}
 #actualizar-gate .nota{font-size:14px;opacity:.85}
 #actualizar-gate button{margin-top:6px;background:#fff;color:#0f3d5e;border:0;border-radius:10px;padding:13px 26px;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
+/* Cotizador por partidas */
+.hero.pt-hero{background:#2f5d1e}
+.pt-unit{font-size:17px;font-weight:700;margin:0 0 4px}.pt-unit small{font-weight:400;color:var(--mute);font-size:13px}
+.pt-norma .pt-n{padding:8px 0;border-bottom:1px solid var(--line)}.pt-norma .pt-n:last-child{border-bottom:0}
+.pt-norma .pt-n b{display:block;font-size:14px}.pt-norma .pt-n span{display:block;font-size:14px}
+.pt-tabla{overflow-x:auto}.pt-tabla table{width:100%;font-size:13px}.pt-tabla td.n{text-align:right;white-space:nowrap}
+.pt-tabla tr.pt-g td{font-weight:700;background:var(--bg);color:var(--pri)}
+.pt-pr{display:grid;grid-template-columns:1fr 110px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.pt-pr input{font-size:15px;padding:7px 8px;text-align:right;width:100%}

@@ -5,11 +5,12 @@ export const IVA = 0.19;
 export const RETENCION_DEFECTO = 15.25; // Retención de boletas de honorarios en 2026 (Ley 21.133). Editable en "Mis datos".
 
 export const GRUPOS = { mat: 'Materiales', mo: 'Mano de obra', otros: 'Otros (traslados, trámites, arriendo de equipos)' };
-export const UNIDADES = ['un', 'm', 'gl', 'hr', 'día', 'kit', 'rollo', 'caja'];
+export const UNIDADES = ['un', 'm', 'm²', 'm³', 'gl', 'hr', 'día', 'kit', 'rollo', 'caja', 'módulo', 'kW', 'kWp', 'Wp'];
 export const TIPOS_TRABAJO = [
   'Instalación eléctrica nueva', 'Ampliación o modificación', 'Mantención preventiva', 'Reparación de falla',
   'Regularización y declaración TE1 (SEC)', 'Cambio o normalización de tablero', 'Puesta a tierra',
-  'Cargador de vehículo eléctrico (RIC N°15)', 'Sistema fotovoltaico (TE4)', 'Iluminación', 'Otro',
+  'Cargador de vehículo eléctrico (RIC N°15)', 'Sistema fotovoltaico (TE4)', 'Iluminación', 'Canalización subterránea',
+  'Empalme y medidor', 'Motores y bombas', 'Generador de respaldo', 'Otro',
 ];
 export const ESTADOS = { borrador: 'Borrador', enviada: 'Enviada', aceptada: 'Aceptada', rechazada: 'Rechazada' };
 export const MODALIDADES = {
