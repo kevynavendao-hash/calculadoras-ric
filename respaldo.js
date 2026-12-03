@@ -7,6 +7,7 @@ export const CLAVES = {
   'ric-cotiz-v1': 'Cotizaciones, clientes, mis datos, lista de precios y tarifas',
   'ric-cobros-v1': 'Cobros por obra: facturas, boletas y pagos',
   'ric-verif-v1': 'Informes de verificación inicial y de puesta a tierra, con sus fotos',
+  'ric-partidas-v1': 'Cotizador por partidas: tus precios y los últimos datos ingresados',
 };
 export const FORMATO = 'calculadoras-ric-respaldo';
 const PREVIO = 'ric-respaldo-previo'; // copia de los datos que había antes de restaurar, para deshacer

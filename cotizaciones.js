@@ -75,6 +75,7 @@ function lista(app, ctx) {
     <div class="actions"><button type="button" id="nueva">+ Nueva cotización</button></div>
     <div class="actions"><a class="btn ghost" href="#/cotizaciones/perfil">Mis datos</a><a class="btn ghost" href="#/cotizaciones/precios">📦 Mis materiales y precios (${db.precios.length})</a></div>
     <div class="actions"><a class="btn ghost" href="#/clientes">👥 Mis clientes (${db.clientes.length})</a><a class="btn ghost" href="#/cobros">💵 Cobros</a><a class="btn ghost" href="#/respaldo">💾 Respaldo</a></div>
+    <a class="result cot tar-link" href="#/partidas"><b>🧮 ¿Cuánto cobrar? Cotizar por partidas</b><small>Zanja por metro, puntos, tableros, empalmes, cargadores, solar, puesta a tierra, motores y más, con las exigencias del RIC. Crea la cotización con un toque.</small></a>
     <a class="result cot tar-link" href="#/cotizaciones/tarifas"><b>💲 Tarifas de mano de obra y valor hora</b><small>Precios de referencia para puntos embutidos o a la vista, tableros, visitas, mantenciones y reparaciones, recargos, y cuánto cobrar por hora.</small></a>
     <section class="cotiz-lista">
       ${cs.length ? cs.map((c) => {
