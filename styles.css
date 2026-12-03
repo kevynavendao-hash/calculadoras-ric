@@ -5,11 +5,11 @@ html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-u
 .bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:#0f3d5e;color:#fff;box-shadow:0 1px 6px #0003}
 .bar h1{font-size:18px;margin:0;font-weight:650}
 #back{background:none;border:0;color:#fff;font-size:32px;line-height:1;padding:0 8px 4px 0;cursor:pointer}
-main{max-width:720px;margin:0 auto;padding:14px 14px calc(30px + env(safe-area-inset-bottom))}
+main{max-width:720px;min-height:100vh;margin:0 auto;padding:14px 14px calc(30px + env(safe-area-inset-bottom))}
 .intro{color:var(--mute);margin:4px 2px 14px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .tile{display:flex;flex-direction:column;gap:2px;padding:14px;border-radius:var(--r);background:var(--card);color:var(--ink);text-decoration:none;border:1px solid var(--line);min-height:112px}
-.tile:active{transform:scale(.98)}
+.tile:active{background:var(--line)}
 .tile .ic{font-size:26px;line-height:1.2}
 .tile b{font-size:15px}
 .tile small{color:var(--mute);font-size:12px}
