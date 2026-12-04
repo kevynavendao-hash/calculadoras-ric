@@ -1,0 +1,62 @@
+name: App para Google Play (AAB)
+
+# Compila la app de GOOGLE PLAY (id cl.ric.calculadoras.play): 7 días de prueba gratis y luego
+# suscripción mensual o anual con Google Play Billing (suscripcion.js + SuscripcionPlugin.java).
+# Entrega el paquete AAB firmado con la clave de la app (clave de subida) en "Artifacts" de la ejecución,
+# listo para subirlo en Play Console > Prueba y lanzamiento. No publica nada en GitHub Releases.
+# En los pull requests solo compila, para comprobar que el proyecto Android no se rompió.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['android/**', 'package.json', 'package-lock.json', 'capacitor.config.json', 'tools/www.mjs',
+            'suscripcion.js', 'suscripcion-core.js', 'nativo.js', '.github/workflows/android-play.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  aab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm test
+      - name: Copiar la app web en modo GOOGLE PLAY
+        run: |
+          PLAY=1 node tools/www.mjs
+          grep -q 'src="suscripcion.js"' www/index.html || { echo "::error::Falta la pantalla de suscripción"; exit 1; }
+          ! test -f www/acceso.js || { echo "::error::La versión de Play no debe llevar el código de acceso"; exit 1; }
+          npx cap sync android
+      - name: Compilar AAB
+        env:
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          # Clave pública de licencias de Play Console (variable del repositorio, no es secreta).
+          PLAY_CLAVE_LICENCIA: ${{ vars.PLAY_CLAVE_LICENCIA }}
+        run: |
+          if [ -n "$ANDROID_KEY_PASSWORD" ]; then export ANDROID_KEYSTORE="$GITHUB_WORKSPACE/android/firma/calculadoras-ric.p12"; else echo "::warning::Sin el secreto ANDROID_KEY_PASSWORD el AAB queda sin firmar"; fi
+          if [ -z "$PLAY_CLAVE_LICENCIA" ]; then echo "::warning::Sin la variable PLAY_CLAVE_LICENCIA la app no comprueba la firma de Google en las compras"; fi
+          cd android && ./gradlew --no-daemon bundleRelease -Pplay
+          ls -la app/build/outputs/bundle/release/
+      - name: Verificar firma
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          keytool -printcert -jarfile "$AAB" | tee firma.txt
+          grep -qi "C0:12:DD:64:EE:A9:D7:AF:E9:9B:47:58:98:56:B6:FF:EB:A3:77:5C:0C:EA:00:1C:1E:83:EA:A1:AB:20:7F:94" firma.txt || { echo "::error::El AAB no quedó firmado con la clave de la app"; exit 1; }
+          VER=$(node -p "require('./version.json').version")
+          cp "$AAB" "calculadoras-ric-play-$VER.aab"
+      - name: Guardar AAB
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: aab-google-play
+          path: calculadoras-ric-play-*.aab
+          retention-days: 90

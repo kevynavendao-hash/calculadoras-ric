@@ -12,15 +12,26 @@ def claveFirma = System.getenv('ANDROID_KEYSTORE')
 def esPrueba = project.hasProperty('prueba')
 def nombreApp = esPrueba ? "Calculadoras RIC Prueba" : "Calculadoras RIC"
 
+// Versión de Google Play: se activa con -Pplay. Es una app aparte (otro id), con 7 días de prueba gratis
+// y suscripción. OJO: el id de Google Play no se puede cambiar después de subir la primera versión.
+def esPlay = project.hasProperty('play')
+if (esPrueba && esPlay) throw new GradleException('-Pprueba y -Pplay no se pueden usar juntas')
+def idApp = esPrueba ? "cl.ric.calculadoras.prueba" : (esPlay ? "cl.ric.calculadoras.play" : "cl.ric.calculadoras")
+
+// Clave pública de licencias de Google Play (Play Console > Monetizar > Configuración de monetización).
+// Es pública: no es secreta. Si está, la app comprueba que cada compra venga firmada por Google Play.
+def claveLicencia = (System.getenv('PLAY_CLAVE_LICENCIA') ?: '').replaceAll('\\s', '')
+
 android {
     namespace = "cl.ric.calculadoras"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId esPrueba ? "cl.ric.calculadoras.prueba" : "cl.ric.calculadoras"
+        applicationId idApp
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode vMayor * 10000 + vMenor * 100 + vParche
         versionName esPrueba ? versionApp + "-prueba" : versionApp
+        buildConfigField "String", "PLAY_CLAVE_LICENCIA", "\"${claveLicencia}\""
         resValue "string", "app_name", nombreApp
         resValue "string", "title_activity_main", nombreApp
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
@@ -29,6 +40,9 @@ android {
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
+    }
+    buildFeatures {
+        buildConfig = true
     }
     signingConfigs {
         release {
@@ -62,6 +76,8 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Cobro de la suscripción (SuscripcionPlugin.java). Play exige la versión 8 o más nueva.
+    implementation "com.android.billingclient:billing:$billingVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
