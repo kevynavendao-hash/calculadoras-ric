@@ -8,6 +8,7 @@ name: App Android de PRUEBA
 on:
   workflow_dispatch:
   push:
+    branches: [main]
     paths: ['licencia-core.js', 'prueba-licencia.js', 'tools/www.mjs', '.github/workflows/android-prueba.yml']
 
 permissions:

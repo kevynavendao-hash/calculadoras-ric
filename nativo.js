@@ -48,6 +48,10 @@ export function iniciarNativo({ atras }) {
   try { window.Capacitor.nativeCallback('App', 'addListener', { eventName: 'backButton' }, () => atras(() => nativo('App', 'minimizeApp'))); } catch { /* sin plugin App */ }
 }
 
+// Versión de Google Play (con suscripción): la arma tools/www.mjs con PLAY=1 y carga suscripcion.js.
+export const esPlay = () => esNativo() && !!document.querySelector('script[src="suscripcion.js"]');
+export const gestionarSuscripcion = () => nativo('Suscripcion', 'gestionar');
+
 export async function versionNueva() {
   if (!esNativo() || !navigator.onLine) return null;
   try {

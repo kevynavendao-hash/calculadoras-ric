@@ -5,7 +5,7 @@ import { vistaBuscador } from './buscador.js';
 import { vistaMemoria } from './memoria-ui.js';
 import { guiaMedicion, NOTA_RIC_MEDICION } from './medicion.js';
 import { rutaCotizaciones, destinoAtras } from './cotizaciones.js';
-import { esNativo, iniciarNativo, versionNueva, abrirExterno, APK_URL } from './nativo.js';
+import { esNativo, iniciarNativo, versionNueva, abrirExterno, APK_URL, esPlay, gestionarSuscripcion } from './nativo.js';
 import * as FV from './fv.js';
 import * as REF from './referencias.js';
 import { vistaBiblioteca } from './biblioteca.js';
@@ -1418,7 +1418,9 @@ function home() {
       <a href="#/respaldo"><span class="ic">💾</span><b>Respaldo</b><small>Guarda tus datos en el PC</small></a>
     </div>
     ${grupos}
-    <p class="disclaimer">Herramienta de apoyo. Los resultados, diagramas, planos y PDF son referenciales y pueden tener errores: compruébalos siempre. No reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>`;
+    <p class="disclaimer">Herramienta de apoyo. Los resultados, diagramas, planos y PDF son referenciales y pueden tener errores: compruébalos siempre. No reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>
+    ${esPlay() ? '<p class="disclaimer"><a href="#" id="mi-suscripcion">Administrar mi suscripción en Google Play</a></p>' : ''}`;
+  document.getElementById('mi-suscripcion')?.addEventListener('click', (e) => { e.preventDefault(); gestionarSuscripcion().catch(() => {}); });
   avisoVersion();
 }
 
