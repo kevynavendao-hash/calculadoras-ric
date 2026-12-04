@@ -134,3 +134,68 @@ html[data-tema=terminal] .ic[data-color]{border:1px solid var(--hue)}
 /* ---------- 10. Papel: tono cálido, títulos con serifa, acento terracota ---------- */
 html[data-tema=papel]{color-scheme:light;--font-t:"New York","Iowan Old Style",Georgia,"Times New Roman",serif;--bg:#f6f1e8;--card:#fffdf8;--ink:#2a2420;--mute:#7a6e63;--pri:#b4532a;--line:#e6dccd;--field:#f6f1e8;--card-bd:#ece3d4;--r:14px;--r-in:10px;--ic-r:50%;--ok:#4f7a3a;--bad:#b4362a;--acc:#b4532a;--c-blue:#4c6a8a;--c-indigo:#5f5a8a;--c-teal:#3e7f7a;--c-green:#5c7f3e;--c-orange:#c06a2b;--c-red:#b4442f;--c-purple:#86527a;--c-yellow:#b38a1f;--c-pink:#b05a6c;--c-gray:#857a6e}
 html[data-tema=papel] .bar h1,html[data-tema=papel] .hero b{font-family:var(--font-t);font-weight:600}
+
+/* ===== Ajustes comunes a todos los temas ===== */
+html[data-tema]{--on-st:#fff}
+html[data-tema=noche],html[data-tema=obra],html[data-tema=cristal],html[data-tema=terminal]{--on-st:#0b0f12}
+/* El tema decide si es claro u oscuro: se anulan las reglas del modo oscuro del sistema de styles.css */
+html[data-tema] .badge,html[data-tema] .est-aceptada,html[data-tema] .est-rechazada,html[data-tema] .cob-pagado,html[data-tema] .cob-vencido,
+html[data-tema] .vf-b button[data-est].on{color:var(--on-st)}
+html[data-tema] .badge.warn,html[data-tema] .badge:not(.ok):not(.bad):not(.warn){color:#fff}
+html[data-tema] .plant button,html[data-tema] .modelo-acc button:not(.ghost),html[data-tema] .filtros button.on,html[data-tema] .tabs a.on{background:var(--pri);border-color:var(--pri);color:var(--pri-ink,#fff)}
+html[data-tema] .filtros button,html[data-tema] .tabs a{border-color:var(--line);background:var(--card)}
+html[data-tema] .aviso-app{background:var(--pri);color:var(--pri-ink,#fff);border-radius:var(--r)}
+html[data-tema] .add{border-color:var(--pri);color:var(--pri);border-radius:var(--r-in)}
+html[data-tema] .doc-n{background:color-mix(in srgb,var(--pri) 14%,transparent);color:var(--pri)}
+html[data-tema] .doc-rgr .doc-n{background:color-mix(in srgb,var(--c-orange) 16%,transparent);color:var(--c-orange)}
+html[data-tema] .rec,html[data-tema] .item,html[data-tema] .circ.ed,html[data-tema] .picker{background:var(--field,var(--bg));border-color:var(--line)}
+html[data-tema] .rec input,html[data-tema] .rec select,html[data-tema] .item input,html[data-tema] .item select,html[data-tema] .item textarea,html[data-tema] .circ.ed input,html[data-tema] .circ.ed select{background:var(--card)}
+html[data-tema] .sticky{background:var(--bg)}
+html[data-tema] .chip,html[data-tema] .chips span{background:var(--field,var(--bg))}
+html[data-tema] .step button,html[data-tema] .mc-btns button,html[data-tema] .vf-b button{background:var(--card);border-color:var(--line);color:var(--ink)}
+html[data-tema] .vf-b button[data-est].on{color:var(--on-st)}
+html[data-tema] .hist-r{color:var(--pri)}
+html[data-tema] .hist-b .ic{--ic-sz:38px}
+/* Avisos según claro u oscuro del tema */
+html[data-tema] .aviso-ref{background:#fff4d6;color:#5c4300;border-color:#f2d27a}
+html[data-tema=noche] .aviso-ref,html[data-tema=obra] .aviso-ref,html[data-tema=cristal] .aviso-ref,html[data-tema=terminal] .aviso-ref{background:#3a3010;color:#f5dc8c;border-color:#6b5a1e}
+html[data-tema=noche] .warn-s,html[data-tema=obra] .warn-s,html[data-tema=terminal] .warn-s,html[data-tema=cristal] .warn-s,
+html[data-tema=noche] .avisos-c,html[data-tema=obra] .avisos-c,html[data-tema=terminal] .avisos-c,html[data-tema=cristal] .avisos-c{color:#f0b95a}
+
+/* Pantallas de acceso y de actualización con el tema */
+html[data-tema] #acceso-gate,html[data-tema] #actualizar-gate{background:var(--bg);color:var(--ink);font-family:var(--font)}
+html[data-tema=cristal] #acceso-gate,html[data-tema=cristal] #actualizar-gate{background:linear-gradient(180deg,#24195a,#0f1030)}
+html[data-tema] #acceso-gate input{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-in)}
+html[data-tema] #acceso-gate button,html[data-tema] #actualizar-gate button{background:var(--pri);color:var(--pri-ink,#fff);border-radius:var(--btn-r,var(--r-in))}
+html[data-tema] #acceso-gate .err{color:var(--bad)}
+html[data-tema] #actualizar-gate .ic{--ic-sz:64px;border-radius:18px;background:var(--pri);color:var(--pri-ink,#fff)}
+
+/* Botón y hoja de Apariencia */
+#tema-btn{display:none}
+html[data-tema] #tema-btn{display:grid;place-items:center;background:none;border:0;color:var(--pri);width:36px;height:36px;padding:4px;cursor:pointer}
+html[data-tema] #tema-btn svg{width:22px;height:22px}
+html[data-tema=obra] #tema-btn,html[data-tema=tecnico] #tema-btn{color:var(--bar-ink)}
+#tema-hoja{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center;animation:th-in .2s ease}
+.th-panel{width:100%;max-width:560px;max-height:86vh;overflow:auto;background:var(--bg);color:var(--ink);border-radius:18px 18px 0 0;padding:6px 16px calc(18px + env(safe-area-inset-bottom));font-family:var(--font,system-ui);animation:th-sube .25s ease}
+html[data-tema=cristal] .th-panel{background:#1d1748}
+.th-cab{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;padding:12px 2px;background:inherit}
+.th-cab b{font-size:17px}
+.th-listo{border:0;background:none;color:var(--pri);font:inherit;font-size:16px;font-weight:600;cursor:pointer;padding:6px}
+.th-lista{background:var(--card);border-radius:var(--r,14px);overflow:hidden;border:1px solid var(--card-bd,transparent)}
+.th-op{display:flex;align-items:center;gap:12px;width:100%;padding:11px 14px;border:0;border-top:.5px solid var(--line);background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.th-op:first-child{border-top:0}
+.th-m{display:flex;flex:none;width:44px;height:30px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}
+.th-m i{flex:1}
+.th-tx{flex:1;min-width:0}.th-tx b{display:block;font-size:15px;font-weight:600}.th-tx b small{color:var(--mute);font-weight:400;font-size:12px}
+.th-tx>small{display:block;color:var(--mute);font-size:12.5px;margin-top:1px}
+.th-ok{flex:none;width:20px;height:20px}
+.th-op.on .th-ok{border:solid var(--pri);border-width:0 2.5px 2.5px 0;width:7px;height:13px;transform:rotate(45deg);margin:0 7px 4px}
+@keyframes th-in{from{opacity:0}}@keyframes th-sube{from{transform:translateY(40px)}}
+@media (prefers-reduced-motion:reduce){#tema-hoja,.th-panel{animation:none}}
+/* Íconos en línea dentro de textos y botones */
+.ic-in{display:inline-block;width:1.05em;height:1.05em;vertical-align:-.16em;margin-right:.15em}
+.ic-in svg{width:100%;height:100%;display:block}
+html[data-tema] .aviso-ref .ic-in{color:inherit}
+html[data-tema] #acceso-gate .ic,html[data-tema] #actualizar-gate .ic{--ic-sz:64px;border-radius:18px;background:var(--pri);color:var(--pri-ink,#fff)}
+html[data-tema]{accent-color:var(--pri)}
+html[data-tema] .bar h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
