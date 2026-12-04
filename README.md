@@ -2,6 +2,12 @@
 
 App web instalable (PWA) con cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC (Chile). Funciona sin internet una vez abierta.
 
+## Google Play: prueba gratis y suscripción
+
+La app oficial pasa a Google Play como app aparte (`cl.ric.calculadoras.play`): se descarga gratis, trae **7 días de prueba** y luego se paga una suscripción **mensual ($5.990)** o **anual ($59.990)** con Google Play Billing. La APK de GitHub (código fijo) y la de prueba (códigos que caducan) muestran un aviso y se bloquean el 17-12-2026; el bloqueo deja entrar a *Respaldo* para pasar los datos a la app nueva. La fecha se puede mover con `"cierre"` en `version.json`.
+
+Pasos en Play Console (cuenta, perfil de pagos, productos, ficha, prueba cerrada) en [GOOGLE-PLAY.md](GOOGLE-PLAY.md). Cobro nativo en `android/app/src/main/java/cl/ric/calculadoras/SuscripcionPlugin.java`, pantalla en `suscripcion.js`, reglas en `suscripcion-core.js`, cierre de las APK en `cierre.js`. El AAB se compila con *Actions › App para Google Play (AAB)*. Política de privacidad: `privacidad.html`.
+
 ## Asistente "Nueva instalación"
 
 Pregunta tipo de consumidor, empalme, canalizaciones (embutida, a la vista, intemperie, subterránea), recintos con centros y enchufes, y equipos. Entrega:

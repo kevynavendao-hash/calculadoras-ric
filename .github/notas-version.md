@@ -1,3 +1,5 @@
+> **Calculadoras RIC se muda a Google Play.** Esta APK funciona hasta el **16 de diciembre de 2026**. Después, descarga la app oficial desde Google Play (7 días de prueba gratis). Antes de cambiarte, usa **Respaldo** en esta app para llevarte tus datos.
+
 App **Calculadoras RIC** para Android. Funciona sin navegador y sin internet: los cálculos, las preguntas RIC y las cotizaciones quedan guardados en el teléfono.
 
 ### Cómo instalarla (Samsung y otros Android)
