@@ -1,11 +1,15 @@
 // Cierre de las apps instaladas fuera de Google Play (APK de GitHub con código y APK de prueba).
 // Antes de la fecha muestra un aviso; desde la fecha la app se bloquea y manda a descargar la
 // versión de Google Play. Deja entrar a Respaldo para llevarse los datos a la app nueva.
-// La fecha se puede mover sin compilar otra APK con "cierre" en version.json (en GitHub Pages).
-import { estadoCierre, CIERRE_POR_DEFECTO, URL_PLAY } from './suscripcion-core.js';
+//  - APK de prueba: fecha CIERRE_PRUEBA, se puede mover con "cierrePrueba" en version.json.
+//  - APK de GitHub: sin fecha; se cierra solo cuando version.json trae "cierre" (al lanzar la app de Play).
+import { estadoCierre, CIERRE_PRUEBA, URL_PLAY } from './suscripcion-core.js';
 import { abrirExterno } from './nativo.js';
 
 const VERSION_WEB = 'https://kevynavendao-hash.github.io/kv-app-2026/version.json';
+const esPrueba = () => !!document.querySelector('script[src="prueba-licencia.js"]');
+const CAMPO = () => (esPrueba() ? 'cierrePrueba' : 'cierre');
+const POR_DEFECTO = () => (esPrueba() ? CIERRE_PRUEBA : null);
 const K_CIERRE = 'cierreApp';
 const K_AVISO = 'cierreAvisoVisto';
 const leer = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -75,7 +79,7 @@ function avisar(finMs, dias) {
 }
 
 function revisar() {
-  const e = estadoCierre({ cierre: leer(K_CIERRE) || CIERRE_POR_DEFECTO });
+  const e = estadoCierre({ cierre: leer(K_CIERRE) || POR_DEFECTO() });
   if (e.estado === 'cerrada') bloquear(e.finMs);
   else if (e.estado === 'aviso') avisar(e.finMs, e.dias);
 }
@@ -84,7 +88,8 @@ async function actualizarFecha() {
   if (!navigator.onLine) return;
   try {
     const v = await fetch(VERSION_WEB, { cache: 'no-store' }).then((r) => r.json());
-    const nueva = v.cierre && Number.isFinite(Date.parse(v.cierre)) ? v.cierre : '';
+    const f = v[CAMPO()];
+    const nueva = f && Number.isFinite(Date.parse(f)) ? f : '';
     if (nueva !== (leer(K_CIERRE) || '')) {
       guardar(K_CIERRE, nueva);
       // Si se postergó la fecha, quita el bloqueo que ya estaba puesto

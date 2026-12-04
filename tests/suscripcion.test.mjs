@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { decidirAcceso, resumenPlanes, estadoCierre, DIA, GRACIA_SIN_RED, CIERRE_POR_DEFECTO, URL_PLAY } from '../suscripcion-core.js';
+import { decidirAcceso, resumenPlanes, estadoCierre, DIA, GRACIA_SIN_RED, CIERRE_PRUEBA, URL_PLAY } from '../suscripcion-core.js';
 
 const ahora = new Date(2026, 11, 4, 12).getTime();
 
@@ -55,17 +55,20 @@ test('el plugin nativo existe, se registra y usa una Billing Library aceptada po
   assert.ok(v >= 8);
 });
 
-test('cierre de la APK de GitHub y la de prueba: aviso antes, bloqueo desde el 17-12-2026 en Chile', () => {
-  assert.equal(CIERRE_POR_DEFECTO, '2026-12-17T00:00:00-03:00');
-  const fin = Date.parse(CIERRE_POR_DEFECTO);
-  assert.equal(estadoCierre({ ahoraMs: fin - 60 * DIA }).estado, 'abierta');
-  const aviso = estadoCierre({ ahoraMs: Date.parse('2026-12-04T20:00:00-03:00') });
+test('cierre de la APK de prueba: aviso antes, bloqueo desde el 17-12-2026 en Chile; sin fecha no se cierra', () => {
+  assert.equal(CIERRE_PRUEBA, '2026-12-17T00:00:00-03:00');
+  // La APK de GitHub no tiene fecha propia: sin "cierre" en version.json sigue abierta
+  assert.equal(estadoCierre({ ahoraMs: Date.parse('2027-06-01T00:00:00-03:00'), cierre: null }).estado, 'abierta');
+  const fin = Date.parse(CIERRE_PRUEBA);
+  const prueba = (ahoraMs) => estadoCierre({ ahoraMs, cierre: CIERRE_PRUEBA });
+  assert.equal(prueba(fin - 60 * DIA).estado, 'abierta');
+  const aviso = prueba(Date.parse('2026-12-04T20:00:00-03:00'));
   assert.deepEqual([aviso.estado, aviso.dias], ['aviso', 13]);
-  assert.equal(estadoCierre({ ahoraMs: Date.parse('2026-12-16T23:59:00-03:00') }).estado, 'aviso');
-  assert.equal(estadoCierre({ ahoraMs: fin }).estado, 'cerrada');
+  assert.equal(prueba(Date.parse('2026-12-16T23:59:00-03:00')).estado, 'aviso');
+  assert.equal(prueba(fin).estado, 'cerrada');
   // version.json puede postergar la fecha; una fecha inválida usa la de la app
   assert.equal(estadoCierre({ ahoraMs: fin + DIA, cierre: '2027-01-10T00:00:00-03:00' }).estado, 'aviso');
-  assert.equal(estadoCierre({ ahoraMs: fin, cierre: 'cualquier cosa' }).estado, 'cerrada');
+  assert.equal(estadoCierre({ ahoraMs: fin, cierre: 'cualquier cosa' }).estado, 'abierta');
   assert.match(URL_PLAY, /id=cl\.ric\.calculadoras\.play$/);
 });
 

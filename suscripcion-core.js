@@ -44,17 +44,19 @@ export function resumenPlanes(planes = []) {
   return out;
 }
 
-// Cierre de las apps que no son de Google Play (APK de GitHub y APK de prueba).
-// Por defecto dejan de funcionar el 17-12-2026 a las 00:00 de Chile (horario de verano, UTC-3).
-// Se puede mover sin compilar otra APK: basta con poner "cierre": "AAAA-MM-DDTHH:MM:SS-03:00" en version.json.
-export const CIERRE_POR_DEFECTO = '2026-12-17T00:00:00-03:00';
+// Cierre de las apps que no son de Google Play.
+//  - APK de prueba (códigos que caducan): se cierra el 17-12-2026 a las 00:00 de Chile (UTC-3 en verano).
+//    Se puede mover con "cierrePrueba" en version.json.
+//  - APK de GitHub (código fijo): sigue activa hasta que la app de Google Play esté publicada. No tiene fecha
+//    propia: se cierra solo cuando se pone "cierre": "AAAA-MM-DDTHH:MM:SS-03:00" en version.json.
+export const CIERRE_PRUEBA = '2026-12-17T00:00:00-03:00';
 export const ID_PLAY = 'cl.ric.calculadoras.play';
 export const URL_PLAY = `https://play.google.com/store/apps/details?id=${ID_PLAY}`;
 
-/** Estado del cierre: 'abierta' (sin aviso), 'aviso' (quedan pocos días) o 'cerrada'. */
-export function estadoCierre({ ahoraMs = Date.now(), cierre = CIERRE_POR_DEFECTO, avisoDias = 30 } = {}) {
-  const fin = Date.parse(cierre);
-  if (!Number.isFinite(fin)) return estadoCierre({ ahoraMs, avisoDias });
+/** Estado del cierre: 'abierta' (sin aviso), 'aviso' (quedan pocos días) o 'cerrada'. Sin fecha válida: 'abierta'. */
+export function estadoCierre({ ahoraMs = Date.now(), cierre = null, avisoDias = 30 } = {}) {
+  const fin = cierre ? Date.parse(cierre) : NaN;
+  if (!Number.isFinite(fin)) return { estado: 'abierta', dias: Infinity, finMs: null };
   const dias = Math.ceil((fin - ahoraMs) / DIA);
   if (ahoraMs >= fin) return { estado: 'cerrada', dias: 0, finMs: fin };
   return { estado: dias <= avisoDias ? 'aviso' : 'abierta', dias, finMs: fin };

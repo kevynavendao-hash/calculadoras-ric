@@ -6,7 +6,7 @@ La app de Google Play es una **app aparte** de la APK de GitHub:
 |---|---|---|---|
 | Id | `cl.ric.calculadoras` | `cl.ric.calculadoras.prueba` | `cl.ric.calculadoras.play` |
 | Acceso | código fijo | códigos que caducan | **7 días gratis y luego suscripción** |
-| Hasta | 16-12-2026 (luego se bloquea) | 16-12-2026 (luego se bloquea) | — |
+| Hasta | **hasta que la app de Play esté publicada** (tú pones la fecha) | 16-12-2026 (luego se bloquea) | — |
 | Se compila con | `App Android` | `App Android de PRUEBA` | **`App para Google Play (AAB)`** |
 
 Precios: **mensual $5.990** y **anual $59.990** (10 meses: el cliente ahorra 2). Google cobra 15% de comisión en suscripciones,
@@ -14,8 +14,8 @@ así que te quedan aprox. **$5.090 al mes** o **$50.990 al año** por cliente (a
 
 > ⚠️ **Plazo:** si tu cuenta de Google Play Console es **personal** y se creó después del 13-11-2023, Google exige una
 > **prueba cerrada con al menos 12 personas durante 14 días seguidos** antes de dejarte publicar en producción.
-> Con eso, la app no estará en la tienda antes del 16 de diciembre. La fecha de cierre de las apps antiguas se puede mover
-> sin compilar nada (ver el paso 9). Las cuentas de **organización** (empresa con número D-U-N-S) no tienen ese requisito.
+> Con eso, la app no estará en la tienda antes del 16 de diciembre. Por eso la APK de GitHub (con tu contraseña) **no tiene
+> fecha de cierre**: sigue funcionando hasta que tú la cierres (paso 9). Las cuentas de **organización** (empresa con número D-U-N-S) no tienen ese requisito.
 
 ---
 
@@ -84,13 +84,16 @@ Cada cuenta de Google puede usar la prueba una sola vez.
 - Envía la versión a **Producción** y espera la revisión de Google (normalmente 1 a 7 días).
 
 ## 9. Cerrar las apps antiguas (APK de GitHub y de prueba)
-- La versión 1.14.0 de la APK de GitHub y la nueva APK de prueba muestran un aviso los últimos 30 días y **se bloquean el 17-12-2026 a las 00:00** (Chile).
-  El bloqueo manda a descargar la app de Google Play y deja entrar a **Respaldo** para llevarse los datos.
-- Para que los teléfonos que ya tienen la APK reciban el cierre, publica la 1.14.0: **Actions › App Android › Run workflow**.
-  Esas apps se bloquean con "Actualización obligatoria" hasta instalarla.
-- **Si la app de Google Play todavía no está publicada**, mueve la fecha sin compilar nada: edita `version.json` y agrega la fecha, por ejemplo
-  `{ "version": "1.14.0", "cierre": "2027-01-15T00:00:00-03:00" }`. Las apps la leen al abrirse con internet.
-- Las APK de prueba ya instaladas no se actualizan solas: no generes códigos de prueba que venzan después del 16 de diciembre.
+- **APK de prueba** (códigos que caducan): la nueva versión avisa los últimos 30 días y **se bloquea el 17-12-2026 a las 00:00** (Chile).
+  Las APK de prueba ya instaladas no se actualizan solas: no generes códigos que venzan después del 16 de diciembre.
+  Para mover su fecha sin compilar: agrega `"cierrePrueba": "AAAA-MM-DDT00:00:00-03:00"` en `version.json`.
+- **APK de GitHub** (con tu contraseña): **sigue funcionando** hasta que la app de Google Play esté publicada. Cuando ya esté en la tienda,
+  edita `version.json` en GitHub y agrega la fecha de cierre, por ejemplo con 15 días de aviso:
+  `{ "version": "1.14.0", "cierre": "2027-01-15T00:00:00-03:00" }`.
+  Las apps leen esa fecha al abrirse con internet: muestran un aviso los últimos 30 días y desde esa fecha se bloquean,
+  mandan a Google Play y dejan entrar a **Respaldo** para llevarse los datos.
+- Para que los teléfonos que ya tienen la APK de GitHub sepan leer esa fecha, publica la 1.14.0: **Actions › App Android › Run workflow**.
+  (La app les pide instalarla con "Actualización obligatoria"; la contraseña sigue igual.)
 
 ## 10. Pasar los datos a la app nueva
 En la app antigua: **Respaldo › Guardar en el teléfono** (o *Enviar al PC o a Drive*). En la app de Google Play (después de empezar la prueba gratis): **Respaldo**, elegir ese archivo y **Restaurar este respaldo**.
