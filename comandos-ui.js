@@ -38,11 +38,11 @@ function indice(app, setTitle) {
     </div>
     ${grupos}
     <section class="result">
-      <h4>Lo que cambia respecto de manuales de México y EE.UU. (NEC/NOM)</h4>
-      <ul><li><b>Red:</b> 380 V entre fases y 220 V fase-neutro, 50 Hz (no 120/240/480 V a 60 Hz). Un motor de 60 Hz a 50 Hz gira un 17 % más lento.</li>
-        <li><b>Colores:</b> L1 azul, L2 negro, L3 rojo, neutro blanco y tierra verde o verde/amarillo. Aquí el azul es fase.</li>
-        <li><b>Conductores:</b> en mm² con las tablas del RIC N°04, a 1,25 × In para motores (no las tablas AWG de la NEC).</li>
-        <li><b>Protecciones:</b> automático y guardamotor dedicados desde 3 A, diferencial en todo motor y asimetría desde 5 HP. La regla NEC de "breaker a 2,5 × FLA" no existe en el RIC: la protección debe aguantar la partida según su curva.</li></ul>
+      <h4>Claves RIC para motores</h4>
+      <ul><li><b>Red:</b> 380 V entre fases y 220 V fase-neutro, 50 Hz.</li>
+        <li><b>Colores:</b> L1 azul, L2 negro, L3 rojo, neutro blanco y tierra de protección verde o verde/amarillo.</li>
+        <li><b>Conductores:</b> en mm² con las tablas del RIC N°04, con capacidad de 1,25 × In para motores en régimen permanente y mínimo 2,5 mm² sobre 3 HP.</li>
+        <li><b>Protecciones:</b> automático y guardamotor dedicados desde 3 A, diferencial en todo motor y asimetría desde 5 HP. La protección de cortocircuito debe soportar la partida según su curva.</li></ul>
       ${ref('RIC N°04, 5.32; RIC N°07, 5.4.11, 5.5 y 5.6.')}
     </section>
     <p class="disclaimer">Esquemas de referencia para aprender y armar tableros. Revisa siempre el manual de cada equipo y el pliego vigente.</p>`;
