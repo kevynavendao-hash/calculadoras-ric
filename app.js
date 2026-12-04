@@ -20,6 +20,7 @@ import * as BESS from './bess.js';
 import { rutaCobros } from './cobros-ui.js';
 import { rutaVerificacion } from './verificacion-ui.js';
 import { rutaPartidas } from './partidas-ui.js';
+import { rutaComandos } from './comandos-ui.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -1407,6 +1408,7 @@ function home() {
     <a class="hero pt-hero" href="#/partidas"><span class="ic">🧮</span><span><b>¿Cuánto cobrar? Cotizar por partidas</b><small>Zanjas por metro, puntos, tableros, empalmes, cargadores, solar, puesta a tierra, motores y más: precio, lo que exige el RIC y cotización en PDF.</small></span></a>
     <a class="hero memo-hero" href="#/memoria"><span class="ic">📐</span><span><b>Memoria de cálculo</b><small>Industrias, comercios y viviendas: cuadro de cargas, factor de potencia, alimentadores, cortocircuito, canalizaciones y puesta a tierra, con PDF.</small></span></a>
     <a class="hero verif-hero" href="#/verificacion"><span class="ic">📋</span><span><b>Informes de verificación</b><small>Checklists editables de verificación inicial (RIC N°19) y de puesta a tierra (RIC N°06), con mediciones, fotos y PDF.</small></span></a>
+    <a class="hero cmd-hero" href="#/comandos"><span class="ic">🎛️</span><span><b>Esquemas de comandos de motores</b><small>15 circuitos de fuerza y mando con colores RIC, su lógica paso a paso, cómo dimensionarlos, checklist de protecciones y guía de fallas en terreno.</small></span></a>
     <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
     <div class="atajos">
       <a href="#/biblioteca"><span class="ic">📚</span><b>Biblioteca</b><small>Pliegos RIC y RGR</small></a>
@@ -1594,6 +1596,7 @@ function route() {
   else if (id.startsWith('clientes')) { $('#back').hidden = false; rutaClientes(app, id.split('/')[1], { state, setTitle }); }
   else if (id.startsWith('cobros')) { $('#back').hidden = false; rutaCobros(app, id.split('/')[1], { setTitle }, params); }
   else if (id.startsWith('partidas')) { $('#back').hidden = false; rutaPartidas(app, id.split('/')[1], { setTitle }); }
+  else if (id.startsWith('comandos')) { $('#back').hidden = false; rutaComandos(app, id.split('/')[1], { setTitle }); }
   else if (id.startsWith('verificacion')) { $('#back').hidden = false; rutaVerificacion(app, id.split('/')[1], { setTitle }, params); }
   else if (id === 'preguntas') { $('#back').hidden = false; vistaBuscador(app, setTitle, { q: params.get('q') || '', pliego: params.get('p') }); }
   else if (id === 'biblioteca') { $('#back').hidden = false; vistaBiblioteca(app, setTitle); }
@@ -1616,6 +1619,7 @@ function atras() {
   if (/^#\/cobros\/./.test(h)) return '#/cobros';
   if (/^#\/partidas\/./.test(h)) return '#/partidas';
   if (/^#\/verificacion\/./.test(h)) return '#/verificacion';
+  if (/^#\/comandos\/./.test(h)) return '#/comandos';
   if (h.startsWith('#/preguntas?p=') && history.length > 1) { history.back(); return null; }
   return '';
 }

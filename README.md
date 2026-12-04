@@ -47,6 +47,25 @@ Para viviendas y locales, *Nueva instalación › Abrir en Memoria de cálculo* 
 
 Trae un ejemplo con los datos de un taller metalmecánico y genera la memoria en PDF. Lógica en `memoria.js`, interfaz en `memoria-ui.js`, PDF en `pdf-memoria.js`.
 
+## Esquemas de comandos de motores
+
+Botón propio en el inicio (*Esquemas de comandos de motores*). Son 15 circuitos de fuerza y mando dibujados en SVG (funcionan sin internet). Usan la red chilena de 380/220 V 50 Hz, los colores del RIC N°04, 5.32 (L1 azul, L2 negro, L3 rojo, N blanco, PE verde/amarillo) y las protecciones del RIC N°07: automático y guardamotor dedicados (5.4.11), diferencial (5.6.2.9), asimetría desde 5 HP (5.6.2.8) y protección del mando (5.6.4). Los esquemas son:
+
+- partida directa, con asimetría y desde dos lugares;
+- bomba monofásica con boya, bomba o compresor con presostato, bomba de pozo con protección de marcha en seco y ventilador con termostato;
+- partida con aviso sonoro y funcionamiento por tiempo;
+- inversión de giro con doble enclavamiento y con finales de carrera;
+- dos motores en secuencia manual y temporizada, y bombas principal y reserva;
+- estrella-triángulo con el térmico a In/√3 (5.6.1.3).
+
+Cada esquema trae su lógica paso a paso y una calculadora para dimensionarlo. Con kW, HP o la corriente de placa entrega el ajuste del guardamotor (o del térmico) y su máximo de 1,25 o 1,15 × In, el rango, el contactor AC-3, el automático, el conductor a 1,25 × In y la asimetría. También incluye materiales, pruebas antes de entregar, errores comunes y las fallas relacionadas.
+
+- **Checklist de protecciones:** con los datos de placa indica qué exige el RIC al motor. Dice si se puede partir directo: hasta 3 kW siempre, y sobre eso según el límite de la distribuidora (5.6.3.2). Revisa el ajuste actual del térmico y deja marcar cada punto revisado.
+- **Guía de fallas:** 15 síntomas con causas probables, pasos de medición con multímetro y pinza, buscador y seguridad antes de medir.
+- **Tablas y símbolos:** ajustes orientativos por potencia (380 V y 220 V), categorías AC-1/AC-3/AC-4/AC-15, simbología IEC 60617 dibujada por la app y colores de pilotos y pulsadores (IEC 60204-1).
+
+Datos y lógica en `comandos.js`, dibujo en `comandos-svg.js` y pantallas en `comandos-ui.js`.
+
 ## Motores y mantenimiento
 
 Grupo propio en el inicio, pensado para el mantenimiento de motores monofásicos y trifásicos y sus tableros:
