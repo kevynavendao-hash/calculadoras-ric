@@ -358,3 +358,14 @@ html .sec-inicio>summary .grupo-h{margin:0;flex:1}
 .sec-inicio h3.grupo:first-of-type{margin-top:8px}
 .ajustes{padding-top:12px}
 .ajustes .hero{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+/* Bodega */
+.bod summary{display:flex;justify-content:space-between;align-items:center;gap:10px;cursor:pointer;list-style:none}.bod summary::-webkit-details-marker{display:none}
+.bod-d{flex:1;font-size:15px}.bod-d small{display:block;color:var(--mute);font-size:12px}
+.bod-s{display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none;text-align:right}
+.bod-f{margin-top:10px;border-top:1px dashed var(--line);padding-top:10px}
+.bod-mov{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}.bod-mov input{width:96px;flex:none}.bod-mov button{flex:1;min-width:84px}
+.bod-agotado{background:var(--bad);color:#fff;border-color:var(--bad)}.bod-bajo{background:#a15c00;color:#fff;border-color:#a15c00}
+.bod-alerta{border-color:#a15c00}.bod-alerta ul,.bod-cot ul{margin:6px 0 0;padding-left:18px;font-size:14px}
+.bod-cot{margin-top:12px}.bod-cot.bod-falta{border-color:var(--bad)}
+.bod-mv .ok{color:var(--ok)}
+.hero.aj-sw{cursor:pointer}.hero.aj-sw>span:nth-child(2){flex:1}.hero.aj-sw input{flex:none;width:46px;height:26px;accent-color:var(--ok)}

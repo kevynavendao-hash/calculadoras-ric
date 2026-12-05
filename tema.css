@@ -139,7 +139,7 @@ html[data-tema=papel] .bar h1,html[data-tema=papel] .hero b{font-family:var(--fo
 html[data-tema]{--on-st:#fff}
 html[data-tema=noche],html[data-tema=obra],html[data-tema=cristal],html[data-tema=terminal]{--on-st:#0b0f12}
 /* El tema decide si es claro u oscuro: se anulan las reglas del modo oscuro del sistema de styles.css */
-html[data-tema] .badge,html[data-tema] .est-aceptada,html[data-tema] .est-rechazada,html[data-tema] .cob-pagado,html[data-tema] .cob-vencido,
+html[data-tema] .badge,html[data-tema] .est-aceptada,html[data-tema] .est-rechazada,html[data-tema] .bod-agotado,html[data-tema] .cob-pagado,html[data-tema] .cob-vencido,
 html[data-tema] .vf-b button[data-est].on{color:var(--on-st)}
 html[data-tema] .badge.warn,html[data-tema] .badge:not(.ok):not(.bad):not(.warn){color:#fff}
 html[data-tema] .plant button,html[data-tema] .modelo-acc button:not(.ghost),html[data-tema] .filtros button.on,html[data-tema] .tabs a.on{background:var(--pri);border-color:var(--pri);color:var(--pri-ink,#fff)}
