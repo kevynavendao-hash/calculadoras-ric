@@ -24,7 +24,7 @@ export function unir(data, extra) {
   if (!extra?.chunks?.length) return data;
   return { titulos: { ...data.titulos, ...extra.titulos }, chunks: [...data.chunks, ...extra.chunks] };
 }
-// y con normas-extra.json (pliegos RPTD del DS 109, ITG RIC N°9.1, norma técnica net billing y guías FV y de almacenamiento)
+// y con normas-extra.json (DS N°8, pliegos RPTD del DS 109, ITG RIC N°9.1, norma técnica net billing y guías FV y de almacenamiento)
 export async function cargarIndice(url = './ric-index.json', urlFaq = './faq-sec.json', urlExtra = './normas-extra.json') {
   if (INDEX) return INDEX;
   const opcional = (u) => (u ? fetch(u).then((r) => r.json()).catch(() => null) : null);
@@ -73,6 +73,7 @@ export function buscar(idx, pregunta, k = 8, soloPliego = null) {
     if (/\d+[,.]\d+\s?m\b|\d+\s?(mm|cm|m)\b/.test(d.x) && /(altura|piso|cielo|distancia|metros|profundidad|cuant)/.test(norm(pregunta))) s *= 1.25;
     if (pliego && d.p === pliego) s *= 1.6;
     else if (!pliego && /RIC N°(1[2-6]|09)|RGR N°0[3-6]|RPTD|Guía almacenamiento/.test(d.p)) s *= 0.8; // pliegos especializados pesan menos si no se piden
+    if (d.p === 'Conexión GD') s *= 1.4; // resumen práctico del trámite: va antes que el texto largo de la norma técnica
     res.push({ d, s });
   }
   res.sort((a, b2) => b2.s - a.s);
@@ -121,7 +122,7 @@ export function vistaBuscador(app, setTitle, { q: q0 = '', pliego = null } = {})
       <label class="field"><span>Escribe tu pregunta</span><input id="q" type="search" enterkeyhint="search" placeholder="Ej: a qué altura del piso va la canalización"></label>
       ${pliego ? '' : `<div class="sug">${SUGERENCIAS.map((s) => `<button type="button" class="chip">${s}</button>`).join('')}</div>`}
     </form>
-    <section id="qres"><p class="note">Busca en el texto de los 19 pliegos RIC, las 6 instrucciones técnicas RGR de generación distribuida, los pliegos RPTD 01 al 16 (líneas, postes y distribución), la ITG RIC N°9.1 de FV aislada, la norma técnica net billing, las guías de buenas prácticas FV y de almacenamiento y 53 consultas respondidas por la SEC. Muestra los puntos que responden tu pregunta, con su número para que lo cites. Funciona sin internet.</p></section>`;
+    <section id="qres"><p class="note">Busca en el texto del DS N°8, los 19 pliegos RIC, las 6 instrucciones técnicas RGR de generación distribuida, los pliegos RPTD 01 al 16 (líneas, postes y distribución), la ITG RIC N°9.1 de FV aislada, la norma técnica net billing, las guías de buenas prácticas FV y de almacenamiento, el proceso de conexión net billing y 53 consultas respondidas por la SEC. Muestra los puntos que responden tu pregunta, con su número para que lo cites. Funciona sin internet.</p></section>`;
   const input = app.querySelector('#q');
   const out = app.querySelector('#qres');
   input.value = q0;

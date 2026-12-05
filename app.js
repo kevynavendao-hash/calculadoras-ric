@@ -22,7 +22,7 @@ import { rutaVerificacion } from './verificacion-ui.js';
 import { rutaPartidas } from './partidas-ui.js';
 import { rutaComandos } from './comandos-ui.js';
 import { rutaIVIV } from './iviv-ui.js';
-import { vistaAlumbrado, vistaNormaAplica, vistaEmpalmes, vistaCatastrofe, vistaDeclarar } from './guias-ui.js';
+import { vistaAlumbrado, vistaNormaAplica, vistaEmpalmes, vistaCatastrofe, vistaDeclarar, vistaConexionNB } from './guias-ui.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -1400,6 +1400,7 @@ const GRUPOS_HOME = [
 ];
 const TRAMITES = [
   { id: 'declarar', icon: '🗂️', titulo: 'Preparar TE1 a TE4', sub: 'Preguntas, adjuntos y checklist SEC' },
+  { id: 'conexion-nb', icon: '🔆', titulo: 'Conexión net billing', sub: 'SI, SC, plazos y expeditivo · Ley 21.118' },
   { id: 'iviv', icon: '📸', titulo: 'Informe visual IVIV', sub: 'Fotos con GPS para el TE4 · RGR N°01' },
   { id: 'alumbrado', icon: '🛣️', titulo: 'Alumbrado público', sub: 'Clases, lux y memoria TE2 · DS 2 y 51' },
   { id: 'norma-aplica', icon: '⚖️', titulo: '¿NCh 4/2003 o RIC?', sub: 'Según el permiso de edificación' },
@@ -1425,7 +1426,7 @@ function home() {
     <a class="hero cmd-hero" href="#/comandos"><span class="ic">🎛️</span><span><b>Esquemas de comandos de motores</b><small>15 circuitos de fuerza y mando con colores RIC, su lógica paso a paso, cómo dimensionarlos, checklist de protecciones y guía de fallas en terreno.</small></span></a>
     <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
     <div class="atajos">
-      <a href="#/biblioteca"><span class="ic">📚</span><b>Biblioteca</b><small>Pliegos RIC y RGR</small></a>
+      <a href="#/biblioteca"><span class="ic">📚</span><b>Biblioteca</b><small>Pliegos, DS 8, manuales y guías</small></a>
       <a href="#/clientes"><span class="ic">👥</span><b>Clientes</b><small>Contactos y cotizaciones</small></a>
       <a href="#/cobros"><span class="ic">💵</span><b>Cobros</b><small>Pagos y deudas por obra</small></a>
       <a href="#/historial"><span class="ic">🕘</span><b>Historial</b><small>Cálculos guardados</small></a>
@@ -1617,6 +1618,7 @@ function route() {
   else if (id.startsWith('comandos')) { $('#back').hidden = false; rutaComandos(app, id.split('/')[1], { setTitle }); }
   else if (id === 'iviv' || id.startsWith('iviv/')) { $('#back').hidden = false; rutaIVIV(app, id.split('/')[1], { setTitle }, params); }
   else if (id === 'alumbrado') { $('#back').hidden = false; vistaAlumbrado(app, setTitle); }
+  else if (id === 'conexion-nb') { $('#back').hidden = false; vistaConexionNB(app, setTitle); }
   else if (id === 'declarar') { $('#back').hidden = false; vistaDeclarar(app, setTitle); }
   else if (id === 'norma-aplica') { $('#back').hidden = false; vistaNormaAplica(app, setTitle); }
   else if (id === 'empalmes') { $('#back').hidden = false; vistaEmpalmes(app, setTitle); }

@@ -5,6 +5,7 @@ import { queNormaAplica, DISTRIBUIDORAS, PAGINA_EMPALMES_SEC, PLAZO_ETAPAS } fro
 import { abrirExterno } from './nativo.js';
 import { planDeclaracion, DESTINOS, GIROS, TRAMITES_TE, PAGINA_EDECLARADOR, INGRESO_EDECLARADOR, CORREO_TE1, DOCS_EDECLARADOR, CHECKLISTS_SEC, CHECK_HABITACIONAL, totalItemsHabitacional, AJUSTES_RI_MT, RECONEXION_RI } from './declarar.js';
 import { CHECKS_TE4, totalItemsTE4 } from './check-te4.js';
+import { planConexion, revisarExpeditivo, capacidadInstalada, TIPOS_SOLICITUD, CASOS, PASOS, EXPEDITIVO, VIGENCIA_SC, PODER_SIMPLE, PORTAL_GC } from './conexion-nb.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (x, d = 1) => (Number.isFinite(x) ? x.toLocaleString('es-CL', { maximumFractionDigits: d }) : '—');
@@ -233,7 +234,7 @@ export function vistaDeclarar(app, setTitle) {
         ${st.nch4 ? `<label class="field"><span>Fecha del permiso o solicitud</span><input type="date" data-k="fechaDoc" value="${esc(st.fechaDoc)}"></label><p class="min"><a href="#/norma-aplica">⚖️ Revisar si de verdad aplica la NCh 4/2003</a></p>` : ''}
         ${chk('viviendaSocial', 'Proyecto de vivienda social')}${chk('profesional', 'Declaro como profesional (arquitecto o constructora)')}` : ''}
       ${t === 'TE2' ? `${chk('empalmeMT', 'Alguna luminaria o circuito sale de un empalme MT')}${chk('apoyo', 'Hay luminarias en postes de la distribuidora')}${chk('solar', 'Luminarias LED solares (autoenergizadas)')}<p class="min"><a href="#/alumbrado">🛣️ Clases y memoria de alumbrado</a></p>` : ''}
-      ${t === 'TE4' ? `${chk('gda', 'Hice la solicitud de conexión en la plataforma GDA')}${chk('potInversa', 'Tiene protección de potencia inversa')}${chk('empalmeMT', 'Conectado a empalme de media tensión')}${chk('bess', 'Tiene almacenamiento en baterías')}
+      ${t === 'TE4' ? `${chk('gda', 'Hice la solicitud de conexión en la plataforma GDA')}<p class="min"><a href="#/conexion-nb">🔆 Ver plazos y formularios de la conexión net billing</a></p>${chk('potInversa', 'Tiene protección de potencia inversa')}${chk('empalmeMT', 'Conectado a empalme de media tensión')}${chk('bess', 'Tiene almacenamiento en baterías')}
         ${st.bess ? `<label class="field"><span>Capacidad de las baterías (kWh)</span><input inputmode="decimal" data-k="kwh" value="${esc(st.kwh)}" placeholder="Ej: 10"></label>${seg('quimica', { litio: 'Litio', plomo: 'Plomo ácido' })}` : ''}
         <p class="min"><a href="#/instalacion-fv">☀️ Calcular el sistema FV</a> · <a href="#/iviv/nuevo">📸 Hacer el IVIV</a></p>` : ''}
       ${(t === 'TE1' && st.explosivos) || (t === 'TE4' && st.empalmeMT) || (t !== 'TE2' && t !== 'TE4' && st.destino === 'Ambientes explosivos') ? `<label class="field"><span>Tu clase de instalador</span></label>${seg('clase', { A: 'A', B: 'B', C: 'C', D: 'D' })}` : ''}
@@ -275,6 +276,63 @@ export function vistaDeclarar(app, setTitle) {
   host.addEventListener('change', (e) => { const c = e.target.dataset.chk; if (c) { st.chk[c] = e.target.checked; save(); const sm = host.querySelector('.decl-chk summary small'); if (sm) sm.textContent = `${Object.values(st.chk).filter(Boolean).length} de ${totalItemsHabitacional()}`; } });
   host.addEventListener('change', (e) => { const t = e.target; if (t.dataset.k && t.dataset.k !== 'potencia' && t.dataset.k !== 'kwh') { st[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; save(); rr(); } });
   host.addEventListener('input', (e) => { const t = e.target; if (t.dataset.k === 'potencia' || t.dataset.k === 'kwh') { const k = t.dataset.k; st[k] = t.value.replace(',', '.'); save(); const pos = t.selectionStart; rr(); const i = host.querySelector(`[data-k="${k}"]`); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } } });
+  enlacesExternos(host);
+  render();
+}
+
+// ---------- Proceso de conexión net billing (Ley 21.118) ----------
+export function vistaConexionNB(app, setTitle) {
+  setTitle('Conexión net billing');
+  const st = { tipo: 'individual', rsi: false, fv: true, red: 'BT', kwMod: '', kwInv: '', iny: '', cip: '', iep: '', empalmeKw: '', pctTrafo: '', pctAlim: '', inversor: true, conSuministro: false, modRed: false, redesNuevas: false, rural: false, tercero: false, sinFines: false, ...(leerEstado().conexionNB || {}) };
+  const host = document.createElement('div');
+  app.replaceChildren(host);
+  const seg = (id, ops) => `<div class="seg">${Object.entries(ops).map(([v, t]) => `<button type="button" data-k="${id}" data-v="${v}" class="${String(st[id]) === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const chk = (k, t) => `<label class="chk"><input type="checkbox" data-k="${k}" ${st[k] ? 'checked' : ''}> ${t}</label>`;
+  const inp = (k, t, ph) => `<label class="field"><span>${t}</span><input inputmode="decimal" data-k="${k}" value="${esc(st[k])}" placeholder="${ph}"></label>`;
+  const render = () => {
+    const kw = capacidadInstalada(num(st.kwMod), num(st.kwInv));
+    const d = { ...st, kw, iny: num(st.iny), cip: num(st.cip), iep: num(st.iep), empalmeKw: num(st.empalmeKw), pctTrafo: num(st.pctTrafo), pctAlim: num(st.pctAlim) };
+    const p = planConexion(d);
+    const ex = revisarExpeditivo(d);
+    const colectiva = st.tipo === 'habitacional' || st.tipo === 'multiple';
+    host.innerHTML = `<p class="intro">Trámite con la distribuidora para inyectar excedentes (Ley 20.571 y Ley 21.118). Va antes y después del TE4. Se hace en línea en el portal Generación Ciudadana de la SEC.</p>
+    <form class="calc" autocomplete="off" onsubmit="return false">
+      <label class="field"><span>Tipo de solicitud</span><select data-k="tipo">${Object.entries(TIPOS_SOLICITUD).map(([k, v]) => `<option value="${k}" ${st.tipo === k ? 'selected' : ''}>${esc(v.t)}</option>`).join('')}</select></label>
+      <label class="field"><span>Conexión</span></label>${seg('red', { BT: 'Baja tensión', MT: 'Media tensión' })}
+      ${inp('kwMod', 'Potencia de los módulos o generadores (kW)', 'Ej: 6,6')}
+      ${inp('kwInv', 'Potencia del inversor (kW)', 'Ej: 6')}
+      ${kw ? `<p class="note">Capacidad instalada: <b>${fmt(kw, 2)} kW</b> (la menor entre generadores e inversor, nota 6 del formulario SC).</p>` : ''}
+      ${inp('empalmeKw', 'Capacidad del empalme (kW)', 'Ej: 8,8')}
+      ${chk('fv', 'Es fotovoltaico')}${chk('inversor', 'Se conecta por inversor')}
+      ${chk('rsi', 'Ya tengo la Respuesta a la Solicitud de Información (RSI)')}
+      ${st.rsi ? `${inp('cip', 'CIP informada (kW)', 'Ej: 10')}${inp('iep', 'IEP informada (kW)', 'Ej: 10')}${inp('iny', 'Inyección que pedirás (kW)', 'Ej: 6')}` : ''}
+      ${st.red === 'BT' ? inp('pctTrafo', 'GD en el transformador, contando el tuyo (% de su potencia)', 'Ej: 8') : inp('pctAlim', 'GD en el alimentador, contando el tuyo (% de su capacidad)', 'Ej: 5')}
+      ${chk('conSuministro', 'Pido a la vez el suministro o el aumento de empalme')}
+      ${colectiva ? `${chk('modRed', 'Requiere modificar la red de distribución')}${st.modRed ? chk('redesNuevas', 'Requiere diseñar redes nuevas') : ''}` : ''}
+      ${chk('rural', 'Zona rural extrema')}${chk('tercero', 'Firma un tercero por el propietario (instalador o representante)')}${chk('sinFines', 'Persona jurídica sin fines de lucro')}
+      <section class="result">
+        <div class="big">${p.caso ? `Caso ${p.caso} · ${p.dias} días hábiles` : 'Caso 3 o 4'}</div>
+        <p>${p.caso ? esc(CASOS[p.caso].t) : 'Sin la RSI, la distribuidora define el caso al calcular la CIP y la IEP.'} ${p.caso ? (p.calculo ? 'Requiere cálculo de CIP e IEP.' : 'No requiere cálculo de CIP e IEP.') : ''}</p>
+        ${p.avisos.map((a) => `<p class="warn">${esc(a)}</p>`).join('')}
+        <h4>${ex.cumple ? '✅ Cumple el proceso expeditivo (respuesta en 5 días hábiles)' : '⚠️ No cumple el proceso expeditivo'}</h4>
+        ${ex.cumple ? '' : `<ul>${ex.fallas.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>`}
+        <h4>Formularios</h4><ul>${p.formularios.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+        <h4>Adjuntos de la SC</h4><ul>${p.adjuntos.map((f) => `<li>${esc(f)}</li>`).join('')}</ul>
+        <p class="note">💰 ${esc(p.pago)}</p>
+        <p class="min"><a href="#/declarar">🗂️ Preparar el TE4</a></p>
+      </section>
+    </form>
+    <details><summary><b>Etapas del proceso</b></summary><ol class="note">${PASOS.map(([k, t, x]) => `<li><b>${esc(k)} · ${esc(t)}.</b> ${esc(x)}</li>`).join('')}</ol><p class="note">${esc(VIGENCIA_SC)}</p></details>
+    <details><summary><b>Criterios del proceso expeditivo</b></summary><ul class="note">${EXPEDITIVO.map((x) => `<li>${esc(x)}</li>`).join('')}</ul><p class="note">Todos deben cumplirse a la vez (formulario 6.RSC). La capacidad instalada y la inyección pueden ajustarse para evitar obras adicionales.</p></details>
+    <details><summary><b>Casos y plazos de respuesta a la SC</b></summary><table class="grid"><tr><th>Caso</th><th>Días hábiles</th><th>Cuándo</th></tr>${Object.entries(CASOS).map(([k, c]) => `<tr><td>${k}</td><td>${k === '4' ? '20 (30 rural)' : k === '7' ? '20 (40 redes nuevas)' : c.dias}</td><td>${esc(c.t)}</td></tr>`).join('')}</table></details>
+    <details><summary><b>Poder simple</b></summary><ul class="note">${PODER_SIMPLE.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>
+    <div class="dist-lista"><a href="${PORTAL_GC}" data-ext><span><b>Portal Generación Ciudadana (SEC)</b><small>Formularios, trámite en línea e instaladores</small></span><span>›</span></a></div>
+    <p class="disclaimer">Resumen del diagrama del proceso de conexión y de los formularios SEC (SI, SC, RSC, NC y PC). Revisa siempre la norma técnica de conexión vigente.</p>`;
+  };
+  const save = () => guardarEstado('conexionNB', st);
+  const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+  host.addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) { st[b.dataset.k] = b.dataset.v; save(); rr(); } });
+  host.addEventListener('change', (e) => { const t = e.target; if (t.dataset.k) { st[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; save(); rr(); } });
   enlacesExternos(host);
   render();
 }

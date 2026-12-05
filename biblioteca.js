@@ -33,7 +33,28 @@ export const DOCUMENTOS = [
   ['RGR N°04', '04', 'Centrales hidroeléctricas', 'Micro y minicentrales hidroeléctricas conectadas a la red. Versión 2020.', 'hidroelectrica turbina agua', '2022/12/RGR-N%C2%B004-2020-v1.pdf'],
   ['RGR N°05', '05', 'Cogeneración eficiente', 'Instalaciones de cogeneración conectadas a la red. Versión 2020.', 'cogeneracion', '2022/12/RGR-N%C2%B005-2020-v1.pdf'],
   ['RGR N°06', '06', 'Almacenamiento con baterías', 'Sistemas de baterías (BESS) en instalaciones eléctricas. Versión 2024 con REX 33.038.', 'bateria bess almacenamiento litio', '2025/07/RGR_N_06-2024_v4_REX_33038.pdf'],
-].map(([cod, num, titulo, desc, tags, ruta]) => ({ cod, num, titulo, desc, tags, url: SEC + ruta, tipo: cod.slice(0, 3) }));
+].map(([cod, num, titulo, desc, tags, ruta]) => ({ cod, num, titulo, desc, tags, url: SEC + ruta, tipo: cod.slice(0, 3) }))
+  .concat([
+    // [código, ícono, título, descripción, palabras clave, URL oficial, ¿su texto está en el buscador?]
+    ['DS N°8', '📕', 'Reglamento de instalaciones de consumo', 'Decreto 8 de 2019: declaración TE1, modificaciones, energización y responsabilidades.', 'decreto ds8 reglamento declaracion modificacion energizacion propietario', 'https://www.sec.cl/sitio-web/descargar/469/decreto-08/27652/decreto8.pdf', true],
+    ['Consultas DS8', '💬', 'Consultas y respuestas DS N°8', 'Respuestas oficiales de la SEC sobre la aplicación del DS 8 y los pliegos RIC.', 'consulta respuesta faq ds8', SEC + '2022/01/Consultas-y-respuestas-DS8.pdf'],
+    ['Instructivo DS8', '🗂️', 'Instructivo TE1 con DS N°8', 'Cómo declarar en e-Declarador los proyectos con los pliegos RIC.', 'instructivo te1 edeclarador declarar', SEC + '2022/01/instructivo-para-declarar-proyectos-que-les-aplique-el-DS8.pdf'],
+    ['Instructivo NCh4', '🗂️', 'Instructivo TE1 con NCh 4/2003', 'Cómo declarar los proyectos a los que no aplica el DS 8.', 'instructivo te1 nch4 2003 norma antigua', SEC + '2022/01/instructivo-que-no-es-aplicable-el-DS-8-Ex-Norma-4-2003.pdf'],
+    ['Manual e-Declarador', '🗂️', 'Manual del usuario declarador', 'Uso del e-Declarador para TE1, TE2 y TE3 (versión 2022).', 'manual edeclarador usuario', SEC + '2022/01/Manual-Usuario-Declarador-13.01.2022.pdf'],
+    ['R.E. 12.397', '📄', 'Correcciones y adendum', 'Resolución exenta 12.397 de 2016: qué datos se corrigen con adendum.', 'adendum correccion resolucion 12397', SEC + '2019/09/RE12397.pdf'],
+    ['Manual TE2', '🛣️', 'Manual del instalador TE2', 'Declaración de alumbrado público.', 'te2 alumbrado publico manual', SEC + '2020/07/Manual-Instalador-TE2.pdf'],
+    ['Memoria TE2', '🛣️', 'Manual de memoria de alumbrado TE2', 'Cómo preparar la memoria de alumbrado público.', 'te2 alumbrado memoria', SEC + '2020/07/Manual-Memoria-Alumbrado-Publico-TE2.pdf'],
+    ['Manual TE4', '☀️', 'Manual de la plataforma TE4', 'Declaración de generación distribuida (versión 2023).', 'te4 manual plataforma netbilling', SEC + '2023/12/Manual-usuario-te4-2023.pdf'],
+    ['NT Net Billing', '⚡', 'Norma técnica de conexión net billing', 'Conexión y operación de equipamiento de generación en BT y MT (2019).', 'norma tecnica netbilling conexion ntco proteccion ri', SEC + '2019/09/NORMA-TECNICA-NETBILLING-2019.pdf', true],
+    ['RI en MT', '⚡', 'Declaración RI en empalme MT', 'Formato de declaración de ajustes de la protección RI en media tensión.', 'ri media tension mt proteccion declaracion', SEC + '2020/05/DECLARACI%C3%93N-RI-en-empalme-MT-1.pdf'],
+    ['Guía FV SEC', '☀️', 'Guía de evaluación de sistemas FV', 'Criterios de la SEC para evaluar instalaciones fotovoltaicas.', 'guia fotovoltaica evaluacion', SEC + '2019/07/GUIA_EVALUACION_SISTEMA_FV.pdf', true],
+    ['Buenas prácticas FV', '☀️', 'Buenas y malas prácticas FV', 'Ejemplos con fotos de errores frecuentes en instalaciones fotovoltaicas.', 'buenas malas practicas fotovoltaica errores', SEC + '2019/07/GUCDA-DE-BUENAS-Y-MALAS-PRC1CTICAS-DE-INSTALACIONES-FOTOVOLTAICAS..pdf'],
+    ['O&M FV', '☀️', 'Guía de operación y mantenimiento FV', 'Mantenimiento de sistemas fotovoltaicos.', 'mantenimiento operacion fotovoltaica limpieza', SEC + '2019/07/GUIA_OPERACION_MANTENIMIENTO.pdf'],
+    ['ITG RIC N°9.1', '🔋', 'FV aislada de la red', 'Instrucción técnica 9.1 de 2021: diseño y ejecución de instalaciones FV off-grid.', 'aislada off grid itg 9.1 bateria', SEC + '2021/05/ITG-RIC-N9.1-2021.pdf', true],
+    ['Guía almacenamiento', '🔋', 'Guía de sistemas de almacenamiento', 'Baterías y BESS: tecnologías, riesgos y buenas prácticas.', 'bateria bess almacenamiento litio guia', 'https://www.sec.cl/sitio-web/descargar/625/baterias-bess/31937/sistemas-de-almacenamiento_web.pdf', true],
+    ['Ley 21.118', '⚖️', 'Ley 21.118 (net billing)', 'Modifica la Ley 20.571 de generación distribuida.', 'ley 21118 20571 netbilling generacion distribuida', SEC + '2020/10/Ley-21118_17-NOV-2018.pdf'],
+    ['Pliegos RPTD', '🏗️', 'Pliegos RPTD del DS 109', 'Líneas, postes, subestaciones y distribución (RPTD 01 al 17).', 'rptd ds109 lineas postes distribucion subestacion', 'https://www.sec.cl/centro-de-descargas/#64-287-wpfd-decreto-109'],
+  ].map(([cod, num, titulo, desc, tags, url, busca]) => ({ cod, num, titulo, desc, tags, url, tipo: 'DOC', busca: !!busca })));
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -62,15 +83,15 @@ export function vistaBiblioteca(app, setTitle) {
       <label class="field"><span>Buscar un pliego o un tema</span><input id="bq" type="search" enterkeyhint="search" placeholder="Ej: empalme, tablero, baño, inversor"></label>
     </form>
     <div id="blista"></div>
-    <p class="disclaimer">Los PDF se abren desde el sitio de la SEC, así siempre ves la versión publicada. La búsqueda en el texto funciona sin internet con los 19 pliegos RIC y las 6 instrucciones RGR (N°01, 02 y 06 de 2024; N°03, 04 y 05 de 2020). Revisa en la <a href="${PAGINA_RIC}" data-ext>página de los pliegos RIC</a> y en la <a href="${PAGINA_RGR}" data-ext>de generación distribuida</a> si hay modificaciones.</p>`;
+    <p class="disclaimer">Los PDF se abren desde el sitio de la SEC, así siempre ves la versión publicada. La búsqueda en el texto funciona sin internet con los 19 pliegos RIC, las 6 instrucciones RGR (N°01, 02 y 06 de 2024; N°03, 04 y 05 de 2020), el DS N°8, la ITG 9.1, la norma técnica net billing y las guías FV y de almacenamiento. Revisa en la <a href="${PAGINA_RIC}" data-ext>página de los pliegos RIC</a> y en la <a href="${PAGINA_RGR}" data-ext>de generación distribuida</a> si hay modificaciones.</p>`;
   const input = host.querySelector('#bq');
   const lista = host.querySelector('#blista');
   const fila = (d) => `<article class="doc doc-${d.tipo.toLowerCase()}">
       <span class="doc-n">${d.num}</span>
-      <div class="doc-t"><b>${d.cod} · ${esc(d.titulo)}</b><small>${esc(d.desc)}</small>
+      <div class="doc-t"><b>${d.tipo === 'DOC' ? esc(d.titulo) : `${d.cod} · ${esc(d.titulo)}`}</b><small>${esc(d.desc)}</small>
         ${d.puntos ? `<button type="button" class="link" data-ver="${d.cod}">${d.puntos} punto${d.puntos > 1 ? 's' : ''} sobre "${esc(input.value.trim())}" ›</button>` : ''}
-        ${!input.value.trim() && (d.tipo === 'RIC' || d.tipo === 'RGR') ? `<button type="button" class="link" data-buscar="${d.cod}">Buscar en su texto ›</button>` : ''}</div>
-      <button type="button" class="doc-pdf" data-pdf="${esc(d.url)}" aria-label="Abrir PDF de ${d.cod}">PDF</button>
+        ${!input.value.trim() && (d.tipo === 'RIC' || d.tipo === 'RGR' || d.busca) ? `<button type="button" class="link" data-buscar="${d.cod}">Buscar en su texto ›</button>` : ''}</div>
+      <button type="button" class="doc-pdf" data-pdf="${esc(d.url)}" aria-label="Abrir ${d.cod}">${/\.pdf$/i.test(d.url) ? 'PDF' : 'Ver'}</button>
     </article>`;
   const pintar = () => {
     const ds = filtrarDocumentos(input.value, idx);
@@ -78,7 +99,7 @@ export function vistaBiblioteca(app, setTitle) {
       const xs = ds.filter((d) => d.tipo === tipo);
       return xs.length ? `<h3 class="grupo">${nombre} <small>${xs.length} documento${xs.length > 1 ? 's' : ''}</small></h3>${xs.map(fila).join('')}` : '';
     };
-    lista.innerHTML = (grupo('RIC', '⚡ Pliegos técnicos RIC (DS N°8)') + grupo('RGR', '☀️ Instrucciones técnicas RGR (generación distribuida)'))
+    lista.innerHTML = (grupo('RIC', '⚡ Pliegos técnicos RIC (DS N°8)') + grupo('RGR', '☀️ Instrucciones técnicas RGR (generación distribuida)') + grupo('DOC', '📎 Reglamentos, manuales y guías SEC'))
       || '<p class="placeholder">No encontré documentos con esas palabras.</p>';
   };
   input.addEventListener('input', pintar);
