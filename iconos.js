@@ -56,7 +56,7 @@ function pasar(raiz) {
   const hist = document.getElementById('hist');
   if (hist && !hist.dataset.icono) { hist.dataset.icono = 'history'; hist.innerHTML = svgIcono('history'); }
   const perfil = document.getElementById('perfil');
-  if (perfil && !perfil.dataset.icono) { perfil.dataset.icono = 'user'; perfil.innerHTML = svgIcono('user'); }
+  if (perfil && !perfil.dataset.icono) { perfil.dataset.icono = 'settings'; perfil.innerHTML = svgIcono('settings'); }
   const back = document.getElementById('back');
   if (back && !back.dataset.icono) { back.dataset.icono = 'chevron'; back.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>'; }
 }
