@@ -97,3 +97,51 @@ test('Buscador: incluye las consultas respondidas por la SEC', () => {
   assert.ok(r.some((x) => x.pliego === 'Consulta SEC'));
   assert.ok(buscar(idx, 'filtro magnetico electrodo', 3).some((x) => x.pliego === 'Oficio SEC'));
 });
+
+test('Declarar: memoria y adjuntos del TE1 según RIC N°18 6.2.1', async () => {
+  const D = await import('../declarar.js');
+  assert.equal(D.DESTINOS.length, 16);
+  assert.equal(D.GIROS.length, 18);
+  let r = D.planDeclaracion({ tramite: 'TE1', potencia: '8' });
+  assert.equal(r.memoria, null);
+  assert.ok(r.adjuntos.every((a) => !a.obligatorio));
+  r = D.planDeclaracion({ tramite: 'TE1', potencia: '12' });
+  assert.match(r.memoria, /10 kW/);
+  const obl = r.adjuntos.filter((a) => a.obligatorio).map((a) => a.nombre);
+  assert.deepEqual(obl, ['Memoria explicativa', 'Informe de verificación inicial', 'Informe de imágenes (DOC o PDF)']);
+  assert.match(D.planDeclaracion({ tramite: 'TE1', potencia: '3', edificio: true }).memoria, /6\.2\.1\.2/);
+  assert.match(D.planDeclaracion({ tramite: 'TE1', reunion: true }).memoria, /reunión/);
+  assert.match(D.planDeclaracion({ tramite: 'TE1', empalmeMT: true }).memoria, /6\.2\.1\.4/);
+  // NCh 4/2003: memoria desde 20 kW y documento que acredita que no aplica DS8
+  r = D.planDeclaracion({ tramite: 'TE1', potencia: '15', nch4: true, fechaDoc: '2021-03-01' });
+  assert.equal(r.memoria, null);
+  assert.ok(r.adjuntos.some((a) => a.nombre.startsWith('Documento que acredite') && a.obligatorio));
+  assert.ok(!r.avisos.some((a) => a.tipo === 'error'));
+  assert.ok(D.planDeclaracion({ tramite: 'TE1', nch4: true, fechaDoc: '2021-08-01' }).avisos.some((a) => a.tipo === 'error'));
+  assert.match(D.planDeclaracion({ tramite: 'TE1', potencia: '20', nch4: true }).memoria, /20 kW/);
+  // Ambientes explosivos: solo clase A o B
+  assert.ok(D.planDeclaracion({ tramite: 'TE1', explosivos: true, clase: 'C' }).avisos.some((a) => a.tipo === 'error'));
+  assert.ok(!D.planDeclaracion({ tramite: 'TE1', explosivos: true, clase: 'B' }).avisos.some((a) => a.tipo === 'error'));
+  // Siempre recuerda que dirección y propietario no se corrigen por adendum
+  assert.ok(r.avisos.some((a) => /12\.397/.test(a.texto)));
+});
+
+test('Declarar: TE2 y TE3', async () => {
+  const D = await import('../declarar.js');
+  let r = D.planDeclaracion({ tramite: 'TE2', potencia: '6' });
+  assert.equal(r.memoria, null);
+  assert.ok(r.adjuntos.find((a) => a.nombre === 'Informe de puesta a tierra').obligatorio);
+  r = D.planDeclaracion({ tramite: 'TE2', potencia: '6', empalmeMT: true, apoyo: true });
+  assert.match(r.memoria, /MT/);
+  assert.ok(r.adjuntos.some((a) => a.nombre === 'Autorización de apoyo'));
+  r = D.planDeclaracion({ tramite: 'TE3', destino: 'Bodega' });
+  assert.equal(r.adjuntos.length, 0);
+  assert.ok(r.avisos.some((a) => /verificación inicial/.test(a.texto)));
+});
+
+test('Buscador: encuentra la regla del adendum (R.E. 12.397)', () => {
+  const faq = JSON.parse(fs.readFileSync(new URL('../faq-sec.json', import.meta.url)));
+  const idx = construir(unir(JSON.parse(fs.readFileSync(new URL('../ric-index.json', import.meta.url))), faq));
+  const r = buscar(idx, 'cambiar dirección propietario adendum declaración');
+  assert.ok(r.slice(0, 3).some((x) => /12\.397/.test(x.punto)));
+});

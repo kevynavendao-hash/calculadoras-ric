@@ -340,3 +340,4 @@ details.falla summary{font-size:15px;color:var(--ink)}
 .ap-req td:first-child{color:var(--mute)}.ap-ok{color:var(--ok,#1d7a46);font-weight:600}.ap-bad{color:var(--bad,#b3261e);font-weight:600}
 .dist-lista a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;margin:6px 0;text-decoration:none;color:inherit}
 .dist-lista small{display:block;color:var(--mute)}
+.decl-adj{list-style:none;padding:0;margin:6px 0}.decl-adj li{padding:8px 0;border-bottom:1px solid var(--line)}.decl-adj li.no{opacity:.7}.decl-adj small{display:block;color:var(--mute)}

@@ -22,7 +22,7 @@ import { rutaVerificacion } from './verificacion-ui.js';
 import { rutaPartidas } from './partidas-ui.js';
 import { rutaComandos } from './comandos-ui.js';
 import { rutaIVIV } from './iviv-ui.js';
-import { vistaAlumbrado, vistaNormaAplica, vistaEmpalmes, vistaCatastrofe } from './guias-ui.js';
+import { vistaAlumbrado, vistaNormaAplica, vistaEmpalmes, vistaCatastrofe, vistaDeclarar } from './guias-ui.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -1399,6 +1399,7 @@ const GRUPOS_HOME = [
   { id: 'ref', titulo: '📖 Referencias rápidas' },
 ];
 const TRAMITES = [
+  { id: 'declarar', icon: '🗂️', titulo: 'Preparar TE1, TE2 o TE3', sub: 'Preguntas y adjuntos del e-Declarador' },
   { id: 'iviv', icon: '📸', titulo: 'Informe visual IVIV', sub: 'Fotos con GPS para el TE4 · RGR N°01' },
   { id: 'alumbrado', icon: '🛣️', titulo: 'Alumbrado público', sub: 'Clases, lux y memoria TE2 · DS 2 y 51' },
   { id: 'norma-aplica', icon: '⚖️', titulo: '¿NCh 4/2003 o RIC?', sub: 'Según el permiso de edificación' },
@@ -1616,6 +1617,7 @@ function route() {
   else if (id.startsWith('comandos')) { $('#back').hidden = false; rutaComandos(app, id.split('/')[1], { setTitle }); }
   else if (id === 'iviv' || id.startsWith('iviv/')) { $('#back').hidden = false; rutaIVIV(app, id.split('/')[1], { setTitle }, params); }
   else if (id === 'alumbrado') { $('#back').hidden = false; vistaAlumbrado(app, setTitle); }
+  else if (id === 'declarar') { $('#back').hidden = false; vistaDeclarar(app, setTitle); }
   else if (id === 'norma-aplica') { $('#back').hidden = false; vistaNormaAplica(app, setTitle); }
   else if (id === 'empalmes') { $('#back').hidden = false; vistaEmpalmes(app, setTitle); }
   else if (id === 'catastrofe') { $('#back').hidden = false; vistaCatastrofe(app, setTitle); }

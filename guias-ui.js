@@ -3,6 +3,7 @@
 import * as AP from './alumbrado.js';
 import { queNormaAplica, DISTRIBUIDORAS, PAGINA_EMPALMES_SEC, PLAZO_ETAPAS } from './norma.js';
 import { abrirExterno } from './nativo.js';
+import { planDeclaracion, DESTINOS, GIROS, TRAMITES_TE } from './declarar.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (x, d = 1) => (Number.isFinite(x) ? x.toLocaleString('es-CL', { maximumFractionDigits: d }) : '—');
@@ -134,7 +135,8 @@ export function vistaNormaAplica(app, setTitle) {
         <p>${esc(r.motivo)}</p>
         ${r.aviso ? `<p class="warn">${esc(r.aviso)}</p>` : ''}
         ${r.docs.length ? `<h4>Adjunta al TE1</h4><ul>${r.docs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-        <small class="min">📘 ${r.refs.map(esc).join(' · ')}</small>` : '<p class="placeholder">Ingresa la fecha.</p>'}</section>
+        <small class="min">📘 ${r.refs.map(esc).join(' · ')}</small>
+        <p class="min"><a href="#/declarar">🗂️ Ver qué pide el TE1 en el e-Declarador</a></p>` : '<p class="placeholder">Ingresa la fecha.</p>'}</section>
       <p class="disclaimer">Guía de apoyo basada en los oficios SEC 9677 y 89015 (2021), 100543 (2021), 120076 (2022), 291953 (2025) y 338253 (2026). Ante dudas de un caso puntual, consulta a la SEC.</p>
     </form>`;
   };
@@ -203,4 +205,47 @@ export function vistaCatastrofe(app, setTitle) {
       <li>Potencias de climatización, computación, subestación, generación y respaldo van en 0.</li>
       <li>Adjunta solo el plano o croquis (con coordenadas si es rural y sin número) y el Anexo F. No se exige el valor de la puesta a tierra ni los datos del instrumento.</li></ul></details>
     <p class="disclaimer">Resumen del procedimiento publicado por la SEC. Revisa siempre el documento oficial vigente.</p>`;
+}
+
+// ---------- Preparar TE1, TE2 o TE3 en e-Declarador ----------
+const LINK_ADJ = { 'Memoria explicativa': '#/memoria', 'Informe de verificación inicial': '#/verificacion/nueva?tipo=inicial', 'Informe de puesta a tierra': '#/verificacion/nueva?tipo=spt' };
+export function vistaDeclarar(app, setTitle) {
+  setTitle('Preparar declaración SEC');
+  const st = { tramite: 'TE1', potencia: '', destino: '', giro: '', edificio: false, reunion: false, explosivos: false, empalmeMT: false, nch4: false, fechaDoc: '', viviendaSocial: false, profesional: false, generacion: false, apoyo: false, solar: false, clase: '', ...(leerEstado().declarar || {}) };
+  const host = document.createElement('div');
+  app.replaceChildren(host);
+  const seg = (id, ops) => `<div class="seg">${Object.entries(ops).map(([v, t]) => `<button type="button" data-k="${id}" data-v="${v}" class="${st[id] === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const chk = (k, t) => `<label class="chk"><input type="checkbox" data-k="${k}" ${st[k] ? 'checked' : ''}> ${t}</label>`;
+  const sel = (k, lista, ph) => `<select data-k="${k}"><option value="">${ph}</option>${lista.map((x) => `<option ${st[k] === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
+  const render = () => {
+    const r = planDeclaracion(st);
+    const t = st.tramite;
+    host.innerHTML = `<form class="calc" autocomplete="off" onsubmit="return false">
+      <p class="note">Revisa qué te va a preguntar el e-Declarador y qué archivos debes tener listos antes de empezar, según los instructivos SEC para declarar con los pliegos RIC (DS N°8).</p>
+      <label class="field"><span>Trámite</span></label>${seg('tramite', { TE1: 'TE1 Interior', TE2: 'TE2 Alumbrado', TE3: 'TE3 Cerco' })}
+      ${t !== 'TE3' ? `<label class="field"><span>Potencia declarada (kW)</span><input inputmode="decimal" data-k="potencia" value="${esc(st.potencia)}" placeholder="Ej: 12"></label>` : ''}
+      ${t !== 'TE2' ? `<label class="field"><span>Destino de la propiedad</span>${sel('destino', DESTINOS, 'Vivienda, comercio u otro no listado')}</label>` : ''}
+      ${t === 'TE1' ? `<label class="field"><span>Giro específico</span>${sel('giro', GIROS, 'Elige el giro')}</label>
+        ${chk('edificio', 'Edificio o conjunto habitacional')}${chk('reunion', 'Local de reunión de personas')}${chk('explosivos', 'Tiene ambientes explosivos')}${chk('empalmeMT', 'Conectada por empalme de media tensión')}${chk('generacion', 'Tiene generación propia (grupo electrógeno u otra)')}
+        ${chk('nch4', 'Se diseñó con la NCh Elec. 4/2003 (tiene permiso o solicitud anterior al 12-07-2021)')}
+        ${st.nch4 ? `<label class="field"><span>Fecha del permiso o solicitud</span><input type="date" data-k="fechaDoc" value="${esc(st.fechaDoc)}"></label><p class="min"><a href="#/norma-aplica">⚖️ Revisar si de verdad aplica la NCh 4/2003</a></p>` : ''}
+        ${chk('viviendaSocial', 'Proyecto de vivienda social')}${chk('profesional', 'Declaro como profesional (arquitecto o constructora)')}` : ''}
+      ${t === 'TE2' ? `${chk('empalmeMT', 'Alguna luminaria o circuito sale de un empalme MT')}${chk('apoyo', 'Hay luminarias en postes de la distribuidora')}${chk('solar', 'Luminarias LED solares (autoenergizadas)')}<p class="min"><a href="#/alumbrado">🛣️ Clases y memoria de alumbrado</a></p>` : ''}
+      ${(t === 'TE1' && st.explosivos) || st.destino === 'Ambientes explosivos' ? `<label class="field"><span>Tu clase de instalador</span></label>${seg('clase', { A: 'A', B: 'B', C: 'C', D: 'D' })}` : ''}
+      <section class="result">
+        <div class="big">${esc(TRAMITES_TE[t])}</div>
+        ${r.avisos.filter((a) => a.tipo === 'error').map((a) => `<p class="warn">⛔ ${esc(a.texto)}</p>`).join('')}
+        <h4>📎 Adjuntos</h4><ul class="decl-adj">${r.adjuntos.map((a) => `<li class="${a.obligatorio ? 'si' : 'no'}"><b>${a.obligatorio ? '✅' : '➖'} ${LINK_ADJ[a.nombre] && a.obligatorio ? `<a href="${LINK_ADJ[a.nombre]}">${esc(a.nombre)}</a>` : esc(a.nombre)}</b><small>${esc(a.motivo)}</small></li>`).join('')}</ul>
+        <h4>📝 Lo que te pregunta el formulario</h4><table class="ap-req">${r.campos.map((c) => `<tr><td>Paso ${c.paso} · ${esc(c.campo)}</td><td>${esc(c.valor)}</td></tr>`).join('')}</table>
+        ${r.avisos.filter((a) => a.tipo !== 'error').map((a) => `<p class="${a.tipo === 'warn' ? 'warn' : 'note'}">${esc(a.texto)}</p>`).join('')}
+      </section>
+      <p class="disclaimer">Basado en los instructivos SEC de declaración TE1, TE2 y TE3 bajo los RIC, el instructivo para TE1 con NCh 4/2003, el Manual del Usuario Declarador (13-01-2022), el RIC N°18 6.2.1 y la R.E. 12.397/2016. El e-Declarador puede cambiar: si algo no calza, manda lo que pida la plataforma.</p>
+    </form>`;
+  };
+  const save = () => guardarEstado('declarar', st);
+  const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+  host.addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) { st[b.dataset.k] = b.dataset.v; save(); rr(); } });
+  host.addEventListener('change', (e) => { const t = e.target; if (t.dataset.k && t.dataset.k !== 'potencia') { st[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; save(); rr(); } });
+  host.addEventListener('input', (e) => { const t = e.target; if (t.dataset.k === 'potencia') { st.potencia = t.value.replace(',', '.'); save(); const pos = t.selectionStart; rr(); const i = host.querySelector('[data-k="potencia"]'); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } } });
+  render();
 }
