@@ -2,6 +2,9 @@
 // Fuentes: Instructivo de declaración bajo nueva normativa RIC (TE1, TE2, TE3),
 // Instructivo para declaraciones TE1 ejecutadas bajo la NCh 4/2003, Manual Usuario Declarador
 // (versión 13-01-2022), RIC N°18 punto 6.2.1 y Resolución Exenta SEC N°12.397/2016.
+// TE4: Manual de usuario plataforma TE4 (noviembre 2023), RGR N°01/2024 tabla N°1 (vía fv.js) y
+// Declaración de ajustes de protección RI en empalme MT (SEC, abril 2020).
+import { documentosTE4 } from './fv.js';
 
 export const FECHA_DS8 = '2021-07-12';
 
@@ -26,7 +29,15 @@ export const TRAMITES_TE = {
   TE1: 'TE1 · Instalación eléctrica interior',
   TE2: 'TE2 · Alumbrado público',
   TE3: 'TE3 · Cerco eléctrico',
+  TE4: 'TE4 · Generación (net billing)',
 };
+
+// Ajustes de la protección RI en empalme MT (NTCO-EG, art. 5-11), según el formato de declaración jurada SEC.
+export const AJUSTES_RI_MT = [
+  ['V < 0,5 Vn', '0,16 s'], ['0,5 Vn ≤ V ≤ 0,9 Vn', '2,00 s'], ['1,1 Vn < V < 1,2 Vn', '1,00 s'], ['1,2 Vn < V', '0,16 s'],
+  ['f < 47,5 Hz', '0,10 s'], ['47,5 ≤ f ≤ 49,0 Hz', '90,0 s'], ['51,0 ≤ f ≤ 51,5 Hz', '90,0 s'], ['51,5 Hz < f', '0,10 s'],
+];
+export const RECONEXION_RI = 'Reconexión tras 300 s dentro de 0,94 a 1,06 Vc y 49,6 a 50,4 Hz en redes de densidad alta o media, o 0,92 a 1,08 Vc en densidad baja o muy baja (por al menos 5 minutos).';
 
 const n = (x) => (Number.isFinite(+x) && String(x).trim() !== '' ? +x : null);
 
@@ -105,6 +116,41 @@ export function planDeclaracion(d = {}) {
       { paso: 4, campo: 'Tipo de construcción', valor: 'Incluye las opciones "Depto. individual" y "Otro"' },
     );
     avisos.push({ tipo: 'info', texto: 'Desde el 13-01-2022 el TE3 ya no pide el informe de verificación inicial.' });
+  }
+
+  if (t === 'TE4') {
+    const P = n(d.potencia) ?? 0;
+    const kwh = n(d.kwh) ?? 0;
+    const bess = !!d.bess;
+    const grande = bess && kwh >= (d.quimica === 'plomo' ? 40 : 20);
+    campos.push(
+      { paso: '2.1', campo: 'Tipo de declaración', valor: 'Nueva, regularización (solo cambio de dirección o propietario) o ampliación' },
+      { paso: '2.1', campo: 'Qué se declara', valor: bess ? (P > 0 ? 'EG + almacenamiento' : 'Solo almacenamiento') : 'Solo equipamiento de generación (EG)' },
+      { paso: 3, campo: '¿Proceso de conexión por la plataforma GDA?', valor: d.gda ? 'Sí: folio del proceso y folio de la solicitud de conexión' : 'No: fecha de recepción de la solicitud y folio de la respuesta de la distribuidora' },
+      { paso: 3, campo: 'Capacidad instalada (CIP) e inyección permitida (IEP)', valor: 'Los valores de la respuesta a la solicitud de conexión (SCR)' },
+      { paso: 3, campo: 'Tipo de financiamiento', valor: 'Elige del menú, o escribe el programa si es "Otro"' },
+      { paso: 3, campo: '¿Dispone de protección de potencia inversa?', valor: d.potInversa ? 'Sí: ajuste de potencia y datos del equipo; se adjunta en el paso 6' : 'No' },
+      { paso: 3, campo: 'Georreferencia del punto de conexión', valor: 'Coordenadas del empalme' },
+      { paso: '4.4', campo: 'Detalle RI', valor: d.empalmeMT ? 'Protección RI configurada en MT' : 'Protección RI integrada al inversor o centralizada' },
+    );
+    documentosTE4(P).forEach((x) => adjuntos.push({ nombre: x.doc, obligatorio: x.ref === 'a' ? !d.gda : !/solo si|si no cumple/i.test(x.doc), motivo: x.ref === 'a' && !d.gda ? 'Hiciste la solicitud de conexión fuera de la plataforma GDA' : `RGR N°01/2024, tabla N°1 letra ${x.ref})` }));
+    if (bess && P < 10) adjuntos.push({ nombre: 'Memoria explicativa', obligatorio: true, motivo: 'Con almacenamiento se pide aunque la potencia sea menor a 10 kW (checklist SEC TE4 FV 2024)' });
+    if (d.potInversa) adjuntos.push({ nombre: 'Antecedentes de la protección de potencia inversa', obligatorio: true, motivo: 'Respondiste Sí en el paso 3' });
+    if (bess) {
+      adjuntos.push({ nombre: 'Certificación de las baterías', obligatorio: true, motivo: 'Instalaciones con almacenamiento' });
+      adjuntos.push({ nombre: 'Certificación del inversor BESS', obligatorio: true, motivo: 'Instalaciones con almacenamiento' });
+      if (grande) {
+        adjuntos.push({ nombre: 'Memoria de cálculo de ventilación', obligatorio: true, motivo: 'Desde 20 kWh en litio o 40 kWh en plomo ácido' });
+        adjuntos.push({ nombre: 'Evaluación de peligros (Anexo A) y gestión de peligros (Anexo B)', obligatorio: true, motivo: 'Desde 20 kWh en litio o 40 kWh en plomo ácido (RGR N°06)' });
+      }
+    }
+    if (d.empalmeMT) {
+      adjuntos.push({ nombre: 'Declaración de ajustes de la protección RI en MT', obligatorio: true, motivo: 'Del fabricante, o declaración jurada simple del instalador con los ajustes de la NTCO-EG y las páginas del manual donde aparecen' });
+      adjuntos.push({ nombre: 'Fotos de la configuración de la RI en el informe de imágenes', obligatorio: true, motivo: 'RI integrada o centralizada configurada en MT' });
+      if (d.clase && d.clase !== 'A') avisos.push({ tipo: 'error', texto: 'Un EG conectado a empalme MT solo lo puede declarar un instalador clase A.' });
+    }
+    avisos.push({ tipo: 'info', texto: 'No se permite ingresar un TE4 si la misma instalación ya tiene otra declaración en revisión.' });
+    if (P >= 10) avisos.push({ tipo: 'info', texto: 'Con 10 kW o más conectado a empalme trifásico, la unidad de generación debe ser trifásica simétrica (desbalance menor a 5 kVA por fase).' });
   }
 
   if (((t === 'TE1' && d.explosivos) || (t !== 'TE2' && d.destino === 'Ambientes explosivos')) && d.clase && !['A', 'B'].includes(d.clase)) {
