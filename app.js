@@ -90,37 +90,41 @@ const opts = (obj) => Object.entries(obj).map(([k, v]) => [k, typeof v === 'stri
 
 const CALCS = [
   {
-    id: 'basicos', icon: '⚡', titulo: 'Corriente y potencia', sub: 'A ↔ kW ↔ V, mono y trifásico',
+    id: 'basicos', icon: '⚡', titulo: 'Corriente y potencia', sub: 'A, kW, kVAr, kVA y cos φ, mono y trifásico',
     fields: [
       sistemaField,
-      { id: 'modo', label: 'Calcular', type: 'seg', options: [['I', 'Corriente'], ['P', 'Potencia'], ['V', 'Tensión']], def: 'I' },
-      { id: 'V', label: 'Tensión (V)', hint: 'Mono: fase-neutro (220). Tri: entre fases (380).', def: '220', show: (v) => v.modo !== 'V' },
-      { id: 'P', label: 'Potencia activa (W)', show: (v) => v.modo !== 'P' },
-      { id: 'I', label: 'Corriente (A)', show: (v) => v.modo !== 'I' },
-      { id: 'fp', label: 'Factor de potencia (cos φ)', def: '1' },
+      { id: 'V', label: 'Tensión (V)', hint: 'Mono: fase-neutro (220). Tri: entre fases (380).', def: '220' },
+      { id: 'P', label: 'Potencia activa P (W)' },
+      { id: 'Q', label: 'Potencia reactiva Q (VAr)' },
+      { id: 'S', label: 'Potencia aparente S (VA)' },
+      { id: 'fp', label: 'Factor de potencia (cos φ)' },
+      { id: 'I', label: 'Corriente (A)' },
     ],
-    ejemplo: { sistema: 'tri', modo: 'I', V: '380', P: '15000', fp: '0,9' },
+    nota: 'Ingresa los datos que tengas y deja el resto en blanco: con dos de ellos (por ejemplo P y cos φ, P y Q, S y P, o la corriente y la tensión con el cos φ) se calculan los demás. Si solo pones la potencia activa, se toma cos φ = 1.',
+    ejemplo: { sistema: 'tri', V: '380', P: '15000', fp: '0,9' },
     ejemploTxt: 'Taller con 15 kW trifásicos a 380 V y cos φ 0,9.',
     calc(v) {
-      if (v.modo === 'I') {
-        if (!v.V || !v.P || !v.fp) return null;
-        const I = C.corrienteDesdePotencia(v);
-        const formula = v.sistema === 'tri' ? 'I = P / (√3 · V · cos φ)' : 'I = P / (V · cos φ)';
-        return `<div class="big">${fmt(I)} A</div><p class="formula">${formula}</p>
-          <p>Potencia aparente: ${fmt(v.P / v.fp / 1000)} kVA</p>`;
-      }
-      if (v.modo === 'V') {
-        if (!v.P || !v.I || !v.fp) return null;
-        const V = v.sistema === 'tri' ? v.P / (C.SQRT3 * v.I * v.fp) : v.P / (v.I * v.fp);
-        const formula = v.sistema === 'tri' ? 'V = P / (√3 · I · cos φ)' : 'V = P / (I · cos φ)';
-        return `<div class="big">${fmt(V, 1)} V</div><p class="formula">${formula}</p>
-          <p>Potencia aparente: ${fmt(v.P / v.fp / 1000)} kVA</p>`;
-      }
-      if (!v.V || !v.I || !v.fp) return null;
-      const r = C.potenciaDesdeCorriente(v);
-      return `<div class="big">${fmt(r.P / 1000, 3)} kW</div>
-        <table class="kv"><tr><td>Aparente S</td><td>${fmt(r.S / 1000, 3)} kVA</td></tr>
-        <tr><td>Reactiva Q</td><td>${fmt(r.Q / 1000, 3)} kVAr</td></tr></table>`;
+      const r = C.trianguloPotencias(v);
+      if (!r) return null;
+      if (r.error) return `<p class="warn">${r.error}</p>`;
+      const dado = (c) => (r.dados.includes(c) ? ' <small>(dato)</small>' : '');
+      const pot = (x, u) => (x >= 1000 ? `${fmt(x / 1000, 3)} k${u}` : `${fmt(x, 1)} ${u}`);
+      const k = v.sistema === 'tri' ? '√3 · ' : '';
+      const filas = [
+        ['Potencia activa P', pot(r.P, 'W'), 'P'],
+        ['Potencia reactiva Q', pot(r.Q, 'VAr'), 'Q'],
+        ['Potencia aparente S', pot(r.S, 'VA'), 'S'],
+        ['Factor de potencia cos φ', `${fmt(r.fp, 3)} (φ = ${fmt(r.phi, 1)}°)`, 'fp'],
+      ];
+      if (r.I != null) filas.push(['Corriente I', `${fmt(r.I)} A`, 'I']);
+      if (r.V != null) filas.push(['Tensión V', `${fmt(r.V, 1)} V`, 'V']);
+      const principal = r.I != null && !r.dados.includes('I') ? `${fmt(r.I)} A` : pot(r.S, 'VA');
+      return `<div class="big">${principal}</div>
+        <table class="kv">${filas.map(([n, x, c]) => `<tr><td>${n}</td><td>${x}${dado(c)}</td></tr>`).join('')}</table>
+        <p class="formula">S = √(P² + Q²)<br>cos φ = P / S<br>S = ${k}V · I</p>
+        ${r.supuestoFp ? '<p class="note">Sin cos φ ni potencia reactiva se tomó cos φ = 1 (carga resistiva).</p>' : ''}
+        ${r.incoherente ? '<p class="warn">Los datos ingresados no calzan entre sí (sobran datos o alguno está mal). Revisa o deja en blanco los que quieras calcular.</p>' : ''}
+        ${r.I == null ? '<p class="note">Ingresa la tensión para calcular la corriente.</p>' : ''}`;
     },
   },
   {

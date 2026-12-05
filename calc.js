@@ -23,6 +23,48 @@ export function potenciaDesdeCorriente({ I, V, fp = 1, sistema }) {
   const Q = S * Math.sin(Math.acos(fp));
   return { S, P, Q };
 }
+// Triángulo de potencias: con los datos que haya (P, Q, S, cos φ, I y V) calcula los que faltan.
+// P en W, Q en VAr, S en VA, I en A, V en V (fase-neutro en mono, entre fases en tri).
+// Si solo hay potencia activa y nada que indique el cos φ, se toma cos φ = 1 (supuestoFp).
+// Devuelve null si faltan datos, o { error } si los datos no son coherentes.
+export function trianguloPotencias({ sistema = 'mono', V, I, P, Q, S, fp }) {
+  const ok = (x) => x != null && Number.isFinite(x);
+  const k = sistema === 'tri' ? SQRT3 : 1;
+  const d = { V: ok(V) ? V : null, I: ok(I) ? I : null, P: ok(P) ? P : null, Q: ok(Q) ? Q : null, S: ok(S) ? S : null, fp: ok(fp) ? fp : null };
+  if (d.fp != null && (d.fp <= 0 || d.fp > 1)) return { error: 'El factor de potencia debe estar entre 0 y 1.' };
+  for (const c of ['V', 'I', 'P', 'S']) if (d[c] != null && d[c] <= 0) return { error: 'Las tensiones, corrientes y potencias deben ser mayores que cero.' };
+  if (d.Q != null && d.Q < 0) return { error: 'Ingresa la potencia reactiva como valor positivo.' };
+  const dados = new Set(Object.keys(d).filter((c) => d[c] != null));
+  let supuestoFp = false;
+  const paso = () => {
+    let cambio = false;
+    const fija = (c, x) => { if (d[c] == null && Number.isFinite(x)) { d[c] = x; cambio = true; } };
+    if (d.V != null && d.I != null) fija('S', k * d.V * d.I);
+    if (d.S != null && d.V != null) fija('I', d.S / (k * d.V));
+    if (d.S != null && d.I != null) fija('V', d.S / (k * d.I));
+    if (d.P != null && d.fp != null) fija('S', d.P / d.fp);
+    if (d.S != null && d.fp != null) fija('P', d.S * d.fp);
+    if (d.P != null && d.S != null) fija('fp', d.P / d.S);
+    if (d.P != null && d.Q != null) fija('S', Math.hypot(d.P, d.Q));
+    if (d.S != null && d.Q != null && d.S >= d.Q) fija('P', Math.sqrt(d.S ** 2 - d.Q ** 2));
+    if (d.S != null && d.P != null && d.S >= d.P) fija('Q', Math.sqrt(d.S ** 2 - d.P ** 2));
+    if (d.Q != null && d.fp != null && d.fp < 1) fija('S', d.Q / Math.sin(Math.acos(d.fp)));
+    return cambio;
+  };
+  while (paso());
+  if (d.S == null && d.P != null && !dados.has('fp') && !dados.has('Q')) { d.fp = 1; supuestoFp = true; while (paso()); }
+  if (d.P == null || d.S == null) return null;
+  if (d.S < d.P * (1 - 1e-6)) return { error: 'La potencia aparente S no puede ser menor que la activa P.' };
+  if (d.fp == null) d.fp = d.P / d.S;
+  if (d.Q == null) d.Q = Math.sqrt(Math.max(0, d.S ** 2 - d.P ** 2));
+  // Coherencia cuando se ingresan más datos de los necesarios
+  const esperado = { S: Math.hypot(d.P, d.Q), fp: d.P / d.S };
+  if (d.V != null && d.I != null) esperado.S2 = k * d.V * d.I;
+  const lejos = (a, b) => Math.abs(a - b) > 0.01 * Math.max(Math.abs(a), Math.abs(b), 1e-9);
+  const incoherente = lejos(d.S, esperado.S) || lejos(d.fp, esperado.fp) || (esperado.S2 != null && lejos(d.S, esperado.S2));
+  return { ...d, phi: Math.acos(Math.min(1, d.fp)) * 180 / Math.PI, supuestoFp, incoherente, dados: [...dados] };
+}
+
 // Ley de Ohm: entrega los dos valores faltantes a partir de dos conocidos
 export function leyOhm({ V, I, R, P }) {
   const k = [V, I, R, P].filter((x) => x != null && !Number.isNaN(x)).length;
