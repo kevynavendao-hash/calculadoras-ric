@@ -121,7 +121,15 @@ function editor(app, inf, ctx) {
       <button type="button" class="ghost" data-a="gps">📍 Usar mi ubicación (UTM)</button>` : `<div class="g2">${g('datos.profesion', 'Profesión del instalador')}${g('datos.clase', 'Clase de licencia', 'placeholder="A, B, C o D"')}</div>`}
     <p class="note">${inf.tipo === 'emergF' ? 'Si alguna prueba no cumple o hay riesgo, la instalación queda desconectada y se informa a SENAPRED. Si cumple, el TE1 "Proceso Catástrofe" se declara dentro de 5 días hábiles desde las pruebas y la conexión al empalme provisional, adjuntando este anexo y un plano o croquis (con coordenadas en sectores rurales).' : 'El certificado es requisito para que la distribuidora energice con el empalme definitivo; tiene 10 días hábiles desde que lo recibe para normalizar el empalme. Rige hasta el 31-12-2026.'}</p>`;
 
-  const medicionesHTML = () => (inf.tipo === 'emergF' || inf.tipo === 'emergE' ? emergHTML() : inf.tipo === 'inicial' ? `
+  const aisladaHTML = () => `
+    <h3>Datos del sistema aislado</h3>
+    <div class="g2">${g('datos.kwp', 'Potencia FV (kWp)', 'inputmode="decimal"')}${g('datos.kwh', 'Banco de baterías (kWh)', 'inputmode="decimal"')}</div>
+    <div class="g2">${g('datos.vbanco', 'Tensión del banco (V CC)', 'inputmode="decimal"')}${sel('datos.quimica', 'Química', { litio: 'Litio (con BMS)', plomo: 'Plomo ácido VRLA' })}</div>
+    <div class="g2">${g('datos.inversor', 'Inversor (marca y modelo)')}${g('datos.controlador', 'Controlador de carga')}</div>
+    <div class="g2">${g('datos.voc', 'Voc máx. del string (V)', 'inputmode="decimal"')}${g('datos.rTierra', 'Resist. puesta a tierra (Ω)', 'inputmode="decimal"')}</div>
+    <p class="note">Solo se permiten baterías de plomo ácido reguladas por válvula (VRLA) o de litio (ITG 9.1, 17.2); con litio, el BMS debe ser compatible con el controlador y el inversor (17.5). La tensión máxima en CC es de 1 kV (5.3). Sin conexión a la red no hay empalme ni protección mínima de 25 A (oficio SEC 132215).</p>`;
+
+  const medicionesHTML = () => (inf.tipo === 'fvAislada' ? aisladaHTML() : inf.tipo === 'emergF' || inf.tipo === 'emergE' ? emergHTML() : inf.tipo === 'inicial' ? `
     <h3>Datos de la instalación</h3>
     <div class="g2">
       ${sel('datos.sistema', 'Sistema', { mono: 'Monofásico', tri: 'Trifásico' })}

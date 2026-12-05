@@ -9,7 +9,7 @@ const coma = (v) => (v === '' || v == null ? '-' : String(v).replace('.', ','));
 
 export function nombreArchivoInforme(inf) {
   const cli = (inf.cliente?.nombre || 'instalacion').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').slice(0, 30);
-  const base = { spt: 'Informe-puesta-a-tierra', emergF: 'Anexo-F-vivienda-emergencia', emergE: 'Anexo-E-certificado-apta-energizacion' }[inf.tipo] || 'Informe-verificacion-inicial';
+  const base = { spt: 'Informe-puesta-a-tierra', emergF: 'Anexo-F-vivienda-emergencia', emergE: 'Anexo-E-certificado-apta-energizacion', fvAislada: 'Verificacion-FV-aislada' }[inf.tipo] || 'Informe-verificacion-inicial';
   return `${base}-${cli}-${inf.fecha}.pdf`;
 }
 
@@ -42,7 +42,7 @@ export async function generarPDFInforme(inf, perfil = {}) {
   const bx = W - M - 62;
   doc.setFillColor(...AZUL); doc.roundedRect(bx, y, 62, 24, 2, 2, 'F');
   doc.setTextColor(255); doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
-  const cab = { spt: ['INFORME DE PUESTA A TIERRA', 'RIC N°06'], emergF: ['PRUEBAS MÍNIMAS VIVIENDA', 'DE EMERGENCIA · ANEXO F'], emergE: ['CERTIFICADO INSTALACIÓN', 'APTA ENERGIZACIÓN · ANEXO E'] }[inf.tipo] || ['INFORME DE VERIFICACIÓN', 'INICIAL · RIC N°19'];
+  const cab = { spt: ['INFORME DE PUESTA A TIERRA', 'RIC N°06'], emergF: ['PRUEBAS MÍNIMAS VIVIENDA', 'DE EMERGENCIA · ANEXO F'], emergE: ['CERTIFICADO INSTALACIÓN', 'APTA ENERGIZACIÓN · ANEXO E'], fvAislada: ['VERIFICACIÓN SISTEMA FV', 'AISLADO · ITG RIC N°9.1'] }[inf.tipo] || ['INFORME DE VERIFICACIÓN', 'INICIAL · RIC N°19'];
   texto(cab[0], bx + 31, y + 6.5, { align: 'center' });
   texto(cab[1], bx + 31, y + 11.5, { align: 'center' });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
@@ -60,6 +60,10 @@ export async function generarPDFInforme(inf, perfil = {}) {
   if (inf.tipo === 'emergF' || inf.tipo === 'emergE') {
     filas.push(['N° de cliente / región', [d.numCliente, d.region].filter(Boolean).join(' · ')]);
     if (inf.tipo === 'emergF') filas.push(['N° FIBE / celular', [d.fibe, d.celular].filter(Boolean).join(' · ')], ['Coordenada (UTM)', d.utm], ['Hora', d.hora]);
+  } else if (inf.tipo === 'fvAislada') {
+    filas.push(['Sistema', [d.kwp ? `${coma(d.kwp)} kWp` : '', d.kwh ? `baterías ${coma(d.kwh)} kWh` : '', d.vbanco ? `${coma(d.vbanco)} V CC` : '', d.quimica === 'plomo' ? 'plomo ácido VRLA' : 'litio'].filter(Boolean).join(' · ')]);
+    filas.push(['Inversor / controlador', [d.inversor, d.controlador].filter(Boolean).join(' · ')]);
+    if (d.voc || d.rTierra) filas.push(['Mediciones', [d.voc ? `Voc string ${coma(d.voc)} V` : '', d.rTierra ? `puesta a tierra ${coma(d.rTierra)} Ω` : ''].filter(Boolean).join(' · ')]);
   } else if (inf.tipo === 'inicial') filas.push(['Instalación', `${d.sistema === 'tri' ? 'Trifásica' : 'Monofásica'} ${coma(d.tension)} V · esquema ${d.esquema || '-'}${d.potencia ? ` · ${coma(d.potencia)} kW` : ''}`]);
   else filas.push(['Sistema', `${{ servicio: 'Tierra de servicio', proteccion: 'Tierra de protección', ambas: 'Tierra de servicio y de protección' }[d.uso] || ''} · ${d.electrodo || ''}`]);
   const ins = inf.instrumento || {};
@@ -124,7 +128,12 @@ export async function generarPDFInforme(inf, perfil = {}) {
     y += 3;
   };
 
-  if (inf.tipo === 'emergF' || inf.tipo === 'emergE') {
+  if (inf.tipo === 'fvAislada') {
+    titulo('Nota'); y += 3;
+    doc.setFontSize(9); doc.setTextColor(30); doc.setFont('helvetica', 'normal');
+    for (const l of lineas('Verificaciones mínimas antes de la puesta en servicio según el punto 18.3 de la Instrucción Técnica General RIC N°9.1/2021 (REX SEC N°6669), sistemas fotovoltaicos aislados de la red de distribución.', ANCHO)) { salto(5); texto(l, M, y); y += 4.3; }
+    y += 2;
+  } else if (inf.tipo === 'emergF' || inf.tipo === 'emergE') {
     const ip0 = inf.inspector || {};
     const txt = inf.tipo === 'emergE'
       ? `En mi calidad de Instalador Eléctrico Autorizado, RUT ${ip0.rut ? formatearRut(ip0.rut) : '__________'}, licencia ${ip0.licencia || '__________'}, clase ${d.clase || '___'}, profesión ${d.profesion || '__________'}, certifico que he revisado la instalación de consumo de energía eléctrica ubicada en ${[cl.direccion, cl.comuna].filter(Boolean).join(', ') || '__________'}, que se han efectuado las reparaciones y/o normalizaciones necesarias y las pruebas y ensayos del pliego técnico normativo RIC N°19 "Puesta en Servicio", con resultados satisfactorios conforme a la normativa vigente, y en consecuencia la instalación se encuentra en condiciones aptas para su puesta en servicio y no presenta riesgos para las personas y cosas.`
