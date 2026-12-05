@@ -3,7 +3,7 @@
 import * as AP from './alumbrado.js';
 import { queNormaAplica, DISTRIBUIDORAS, PAGINA_EMPALMES_SEC, PLAZO_ETAPAS } from './norma.js';
 import { abrirExterno } from './nativo.js';
-import { planDeclaracion, DESTINOS, GIROS, TRAMITES_TE } from './declarar.js';
+import { planDeclaracion, DESTINOS, GIROS, TRAMITES_TE, PAGINA_EDECLARADOR, INGRESO_EDECLARADOR, CORREO_TE1, DOCS_EDECLARADOR, CHECKLISTS_SEC, CHECK_HABITACIONAL, totalItemsHabitacional } from './declarar.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (x, d = 1) => (Number.isFinite(x) ? x.toLocaleString('es-CL', { maximumFractionDigits: d }) : '—');
@@ -211,7 +211,8 @@ export function vistaCatastrofe(app, setTitle) {
 const LINK_ADJ = { 'Memoria explicativa': '#/memoria', 'Informe de verificación inicial': '#/verificacion/nueva?tipo=inicial', 'Informe de puesta a tierra': '#/verificacion/nueva?tipo=spt' };
 export function vistaDeclarar(app, setTitle) {
   setTitle('Preparar declaración SEC');
-  const st = { tramite: 'TE1', potencia: '', destino: '', giro: '', edificio: false, reunion: false, explosivos: false, empalmeMT: false, nch4: false, fechaDoc: '', viviendaSocial: false, profesional: false, generacion: false, apoyo: false, solar: false, clase: '', ...(leerEstado().declarar || {}) };
+  const st = { tramite: 'TE1', potencia: '', destino: '', giro: '', edificio: false, reunion: false, explosivos: false, empalmeMT: false, nch4: false, fechaDoc: '', viviendaSocial: false, profesional: false, generacion: false, apoyo: false, solar: false, clase: '', chk: {}, ...(leerEstado().declarar || {}) };
+  st.chk = st.chk || {};
   const host = document.createElement('div');
   app.replaceChildren(host);
   const seg = (id, ops) => `<div class="seg">${Object.entries(ops).map(([v, t]) => `<button type="button" data-k="${id}" data-v="${v}" class="${st[id] === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
@@ -239,13 +240,26 @@ export function vistaDeclarar(app, setTitle) {
         <h4>📝 Lo que te pregunta el formulario</h4><table class="ap-req">${r.campos.map((c) => `<tr><td>Paso ${c.paso} · ${esc(c.campo)}</td><td>${esc(c.valor)}</td></tr>`).join('')}</table>
         ${r.avisos.filter((a) => a.tipo !== 'error').map((a) => `<p class="${a.tipo === 'warn' ? 'warn' : 'note'}">${esc(a.texto)}</p>`).join('')}
       </section>
+      ${t === 'TE1' && !st.nch4 ? (() => { const tot = totalItemsHabitacional(); const ok = Object.values(st.chk).filter(Boolean).length; return `<details class="decl-chk"><summary><b>✔️ Autorrevisión: checklist SEC de casa habitacional (DS 8)</b> <small>${ok} de ${tot}</small></summary>
+        <p class="note">Son los mismos puntos que revisa la SEC en la fiscalización de un TE1 habitacional. Márcalos antes de declarar.</p>
+        ${CHECK_HABITACIONAL.map(([n, tit, it]) => `<h4>${n}. ${esc(tit)}</h4>${it.map(([id, tx, ref]) => `<label class="chk"><input type="checkbox" data-chk="${id}" ${st.chk[id] ? 'checked' : ''}> <span><b>${id}</b> ${esc(tx)}${ref ? ` <small class="min">${esc(ref)}</small>` : ''}</span></label>`).join('')}`).join('')}
+        <button type="button" class="btn ghost" data-a="limpiar">Desmarcar todo</button></details>`; })() : ''}
+      <section class="decl-links"><h4>🔗 Enlaces oficiales SEC</h4>
+        <a class="hero" href="${INGRESO_EDECLARADOR}" data-ext><span class="ic">🖥️</span><span><b>Ingresar al e-Declarador</b><small>Con tu RUT y contraseña de la SEC</small></span></a>
+        <div class="dist-lista">${(CHECKLISTS_SEC[t === 'TE1' && st.nch4 ? 'TE1N4' : t] || []).map(([n, u]) => `<a href="${esc(u)}" data-ext><span><b>Checklist ${esc(n)}</b><small>${t === 'TE1' ? (st.nch4 ? 'TE1 NCh 4/2003' : 'TE1 DS 8') : t} · el que usa la SEC al revisar (PDF)</small></span><span>›</span></a>`).join('')}
+        ${DOCS_EDECLARADOR.map((x) => `<a href="${esc(x.url)}" data-ext><span><b>${esc(x.t)}</b><small>PDF de la SEC</small></span><span>›</span></a>`).join('')}
+        <a href="${PAGINA_EDECLARADOR}" data-ext><span><b>Página e-Declarador de la SEC</b><small>Registro, pasos y todos los checklists</small></span><span>›</span></a></div>
+        <p class="min">Consultas sobre los formularios: <b>${CORREO_TE1}</b></p></section>
       <p class="disclaimer">Basado en los instructivos SEC de declaración TE1, TE2 y TE3 bajo los RIC, el instructivo para TE1 con NCh 4/2003, el Manual del Usuario Declarador (13-01-2022), el RIC N°18 6.2.1 y la R.E. 12.397/2016. El e-Declarador puede cambiar: si algo no calza, manda lo que pida la plataforma.</p>
     </form>`;
   };
   const save = () => guardarEstado('declarar', st);
   const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
   host.addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) { st[b.dataset.k] = b.dataset.v; save(); rr(); } });
+  host.addEventListener('click', (e) => { if (e.target.closest('[data-a="limpiar"]')) { st.chk = {}; save(); rr(); } });
+  host.addEventListener('change', (e) => { const c = e.target.dataset.chk; if (c) { st.chk[c] = e.target.checked; save(); const sm = host.querySelector('.decl-chk summary small'); if (sm) sm.textContent = `${Object.values(st.chk).filter(Boolean).length} de ${totalItemsHabitacional()}`; } });
   host.addEventListener('change', (e) => { const t = e.target; if (t.dataset.k && t.dataset.k !== 'potencia') { st[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; save(); rr(); } });
   host.addEventListener('input', (e) => { const t = e.target; if (t.dataset.k === 'potencia') { st.potencia = t.value.replace(',', '.'); save(); const pos = t.selectionStart; rr(); const i = host.querySelector('[data-k="potencia"]'); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } } });
+  enlacesExternos(host);
   render();
 }

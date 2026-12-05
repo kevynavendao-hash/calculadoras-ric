@@ -145,3 +145,12 @@ test('Buscador: encuentra la regla del adendum (R.E. 12.397)', () => {
   const r = buscar(idx, 'cambiar dirección propietario adendum declaración');
   assert.ok(r.slice(0, 3).some((x) => /12\.397/.test(x.punto)));
 });
+
+test('Declarar: enlaces oficiales y checklist habitacional SEC', async () => {
+  const D = await import('../declarar.js');
+  assert.equal(D.totalItemsHabitacional(), 59);
+  const ids = D.CHECK_HABITACIONAL.flatMap(([, , it]) => it.map(([id]) => id));
+  assert.equal(new Set(ids).size, ids.length);
+  for (const k of ['TE1', 'TE1N4', 'TE2', 'TE3']) assert.ok(D.CHECKLISTS_SEC[k].every(([, u]) => u.startsWith('https://www.sec.cl/')));
+  assert.match(D.INGRESO_EDECLARADOR, /^https:\/\/wlhttp\.sec\.cl\/edeclarador\//);
+});
