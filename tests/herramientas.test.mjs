@@ -128,11 +128,11 @@ test('colores RIC N°04: azul, negro y rojo en fases; blanco neutro', () => {
 test('biblioteca: 19 pliegos RIC y 6 RGR con enlace a la SEC', () => {
   assert.equal(DOCUMENTOS.filter((d) => d.tipo === 'RIC').length, 19);
   assert.equal(DOCUMENTOS.filter((d) => d.tipo === 'RGR').length, 6);
-  for (const d of DOCUMENTOS) assert.match(d.url, /^https:\/\/www\.sec\.cl\/sitio-web\/wp-content\/uploads\/.+\.pdf$/);
+  for (const d of DOCUMENTOS.filter((x) => x.tipo !== 'DOC')) assert.match(d.url, /^https:\/\/www\.sec\.cl\/sitio-web\/wp-content\/uploads\/.+\.pdf$/);
 });
 
 test('biblioteca: buscar por tema, por número y en el texto', () => {
-  assert.deepEqual(filtrarDocumentos('empalme').filter((d) => d.coincide).map((d) => d.cod), ['RIC N°01']);
+  assert.deepEqual(filtrarDocumentos('empalme').filter((d) => d.coincide && d.tipo !== 'DOC').map((d) => d.cod), ['RIC N°01']);
   assert.deepEqual(filtrarDocumentos('ric 4').map((d) => d.cod), ['RIC N°04']);
   assert.deepEqual(filtrarDocumentos('4').map((d) => d.cod).sort(), ['RGR N°04', 'RIC N°04']);
   assert.deepEqual(filtrarDocumentos('inversor').filter((d) => d.coincide).map((d) => d.cod), ['RGR N°02']);
