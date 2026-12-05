@@ -2,7 +2,9 @@
 // Trazos de Lucide (https://lucide.dev, licencia ISC, ver vendor/lucide-LICENSE.txt).
 // Archivo generado: cada emoji se cambia por un ícono SVG y un color de fondo.
 // No cambia ninguna funcionalidad: solo actúa sobre lo que ya se dibujó en pantalla.
-export const TRAZOS = {"play":"<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/>",
+export const TRAZOS = {"briefcase":"<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\"/><rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\"/>",
+  "scroll-text":"<path d=\"M15 12h-5\"/><path d=\"M15 8h-5\"/><path d=\"M19 17V5a2 2 0 0 0-2-2H4\"/><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\"/>",
+  "play":"<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z\"/>",
   "scale":"<path d=\"M12 3v18\"/><path d=\"m19 8 3 8a5 5 0 0 1-6 0zV7\"/><path d=\"M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1\"/><path d=\"m5 8 3 8a5 5 0 0 1-6 0zV7\"/><path d=\"M7 21h10\"/>",
   "shuffle":"<path d=\"m18 14 4 4-4 4\"/><path d=\"m18 2 4 4-4 4\"/><path d=\"M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22\"/><path d=\"M2 6h1.972a4 4 0 0 1 3.6 2.2\"/><path d=\"M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45\"/>",
   "droplet":"<path d=\"M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5S5 13 5 15a7 7 0 0 0 7 7\"/>",
@@ -100,6 +102,11 @@ export const TRAZOS = {"play":"<path d=\"M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998
   "plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>",
   "mail":"<path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"/><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/>"};
 export const ICONOS = {"▶":["play","green"],
+  "📜":["scroll-text","orange"],
+  "💼":["briefcase","purple"],
+  "🗂":["folder-open","blue"],
+  "📸":["camera","teal"],
+  "👤":["user","blue"],
   "⚖":["scale","indigo"],
   "🔀":["shuffle","blue"],
   "💧":["droplet","teal"],

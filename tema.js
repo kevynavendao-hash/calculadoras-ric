@@ -81,7 +81,8 @@
     b.addEventListener('click', abrir);
     hist.parentNode.insertBefore(b, hist);
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boton); else boton();
+  // El selector de temas se abre desde Ajustes (⚙ arriba); ya no hay un botón propio en la barra.
+  void boton;
 
   window.temaApp = { TEMAS: TEMAS, aplicar: aplicar, guardar: guardar, abrir: abrir };
 })();

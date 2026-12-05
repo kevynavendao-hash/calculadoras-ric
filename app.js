@@ -1389,55 +1389,92 @@ const STORE = 'ric-calc-v1';
 const state = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } })();
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} };
 
-const GRUPOS_HOME = [
-  { id: 'ric', titulo: '⚡ Electricidad (RIC)' },
-  { id: 'motores', titulo: '⚙️ Motores y mantenimiento' },
-  { id: 'fv', titulo: '☀️ Fotovoltaica (RGR N°02)' },
-  { id: 'bess', titulo: '🔋 Baterías (RGR N°06)' },
-  { id: 'ev', titulo: '🚗 Electromovilidad (RIC N°15)' },
-  { id: 'clima', titulo: '❄️ Climatización' },
-  { id: 'ref', titulo: '📖 Referencias rápidas' },
-];
-const TRAMITES = [
+// Accesos del inicio que no son calculadoras ni referencias
+const PANTALLAS = [
+  { id: 'instalacion', icon: '🏗️', titulo: 'Nueva instalación', sub: 'Circuitos, protecciones, tablero, conductores y materiales' },
+  { id: 'instalacion-fv', icon: '☀️', titulo: 'Nueva instalación FV', sub: 'Paneles, strings, inversor y TE4 · RGR N°02' },
+  { id: 'memoria', icon: '📐', titulo: 'Memoria de cálculo', sub: 'Cuadro de cargas, alimentadores y cortocircuito, con PDF' },
+  { id: 'comandos', icon: '🎛️', titulo: 'Esquemas de comandos', sub: '15 circuitos de fuerza y mando, lógica y fallas' },
+  { id: 'verificacion', icon: '📋', titulo: 'Informes de verificación', sub: 'Inicial, tierra, FV aislada y catástrofe, con PDF' },
+  { id: 'iviv', icon: '📸', titulo: 'Informe visual IVIV', sub: 'Fotos con GPS para el TE4 · RGR N°01' },
   { id: 'declarar', icon: '🗂️', titulo: 'Preparar TE1 a TE4', sub: 'Preguntas, adjuntos y checklist SEC' },
   { id: 'conexion-nb', icon: '🔆', titulo: 'Conexión net billing', sub: 'SI, SC, plazos y expeditivo · Ley 21.118' },
-  { id: 'iviv', icon: '📸', titulo: 'Informe visual IVIV', sub: 'Fotos con GPS para el TE4 · RGR N°01' },
   { id: 'alumbrado', icon: '🛣️', titulo: 'Alumbrado público', sub: 'Clases, lux y memoria TE2 · DS 2 y 51' },
+  { id: 'catastrofe', icon: '🔥', titulo: 'Catástrofe Ñuble y Biobío', sub: 'Procedimiento de excepción 2026' },
+  { id: 'preguntas', icon: '💬', titulo: 'Preguntas RIC', sub: 'Escribe una duda y ve el punto del pliego' },
+  { id: 'biblioteca', icon: '📚', titulo: 'Biblioteca', sub: 'Pliegos, DS 8, manuales y guías' },
   { id: 'norma-aplica', icon: '⚖️', titulo: '¿NCh 4/2003 o RIC?', sub: 'Según el permiso de edificación' },
   { id: 'empalmes', icon: '🔌', titulo: 'Empalmes por distribuidora', sub: 'Estándares oficiales · RIC N°01 5.1' },
-  { id: 'catastrofe', icon: '🔥', titulo: 'Catástrofe Ñuble y Biobío', sub: 'Procedimiento de excepción 2026' },
+  { id: 'cotizaciones', icon: '🧾', titulo: 'Cotizaciones', sub: 'Con IVA o boleta de honorarios, en PDF' },
+  { id: 'partidas', icon: '🧮', titulo: '¿Cuánto cobrar?', sub: 'Cotizar por partidas con lo que exige el RIC' },
+  { id: 'clientes', icon: '👥', titulo: 'Clientes', sub: 'Contactos y cotizaciones' },
+  { id: 'cobros', icon: '💵', titulo: 'Cobros', sub: 'Pagos y deudas por obra' },
 ];
+
+// Secciones del inicio: se abren y cierran con un toque y la app recuerda cuáles quedaron abiertas.
+// Cada sección tiene una lista de accesos o subgrupos con su propia lista.
+const SECCIONES_INICIO = [
+  { id: 'proyectar', titulo: '🏗️ Proyectar', ids: ['instalacion', 'instalacion-fv', 'memoria'] },
+  { id: 'calculadoras', titulo: '🧮 Calculadoras', grupos: [
+    { titulo: 'Básicos', ids: ['basicos', 'ohm'] },
+    { titulo: 'Conductores y ductos', ids: ['caida', 'conductor', 'cableprot', 'demanda', 'ducto'] },
+    { titulo: 'Protecciones y tierra', ids: ['proteccion', 'tt', 'tierra', 'aislamiento'] },
+    { titulo: 'Solar y baterías · RGR N°02 y N°06', ids: ['fv-paneles', 'fv-angulo', 'fv-caida', 'fv-prot', 'fv-inversor', 'bess', 'bess-plomo'] },
+    { titulo: 'Autos eléctricos · RIC N°15', ids: ['ev-cargador'] },
+    { titulo: 'Referencias rápidas', ids: ['ip', 'colores', 'awg', 'tuberias', 'clima'] },
+  ] },
+  { id: 'motores', titulo: '⚙️ Motores', ids: ['comandos', 'motor', 'motor-partida', 'motor-conexiones', 'motor-velocidad', 'motor-fp', 'motor-mono', 'motor-desbalance', 'motor-megger', 'motor-eficiencia', 'motor-checklist'] },
+  { id: 'terreno', titulo: '📋 Terreno y verificación', ids: ['verificacion', 'iviv'] },
+  { id: 'tramites', titulo: '📜 Trámites SEC', ids: ['declarar', 'ev-te6', 'conexion-nb', 'alumbrado', 'catastrofe'] },
+  { id: 'normativa', titulo: '📚 Normativa', ids: ['preguntas', 'biblioteca', 'norma-aplica', 'empalmes'] },
+  { id: 'negocio', titulo: '💼 Mi negocio', ids: ['cotizaciones', 'partidas', 'clientes', 'cobros'] },
+];
+const ABIERTAS = 'inicio-abiertas';
+const abiertas = () => { try { return JSON.parse(localStorage.getItem(ABIERTAS)) || ['proyectar']; } catch { return ['proyectar']; } };
 const tile = (c) => `<a class="tile" href="#/${c.id}"><span class="ic">${c.icon}</span><b>${c.titulo}</b><small>${c.sub}</small></a>`;
 
 function home() {
   $('#title').textContent = 'Calculadoras RIC';
   $('#back').hidden = true;
-  const grupos = GRUPOS_HOME.map((g) => {
-    const items = [...CALCS.filter((c) => (c.grupo || 'ric') === g.id), ...REFS.filter((r) => (r.grupo || 'ref') === g.id)];
-    return `<h2 class="grupo-h">${g.titulo}</h2><div class="tiles">${items.map(tile).join('')}</div>`;
+  const todos = new Map([...CALCS, ...REFS, ...PANTALLAS].map((x) => [x.id, x]));
+  const tiles = (ids) => `<div class="tiles">${ids.map((i) => todos.get(i)).filter(Boolean).map(tile).join('')}</div>`;
+  const ab = abiertas();
+  const secciones = SECCIONES_INICIO.map((s) => {
+    const n = s.ids ? s.ids.length : s.grupos.reduce((a, g) => a + g.ids.length, 0);
+    const cuerpo = s.ids ? tiles(s.ids) : s.grupos.map((g) => `<h3 class="grupo">${g.titulo}</h3>${tiles(g.ids)}`).join('');
+    return `<details class="sec-inicio" data-sec="${s.id}"${ab.includes(s.id) ? ' open' : ''}><summary><span class="grupo-h">${s.titulo}</span><small>${n}</small></summary>${cuerpo}</details>`;
   }).join('');
-  app.innerHTML = `<div id="aviso-app"></div><p class="intro">Cálculos para instalaciones de consumo según los pliegos técnicos RIC de la SEC.</p>
-    <a class="hero" href="#/instalacion"><span class="ic">🏗️</span><span><b>Nueva instalación</b><small>Responde unas preguntas y obtén circuitos, protecciones, tablero, conductores, ductos y materiales según RIC.</small></span></a>
-    <a class="hero fv-hero" href="#/instalacion-fv"><span class="ic">☀️</span><span><b>Nueva instalación fotovoltaica</b><small>Desde el consumo: paneles, strings, inversor, cables y protecciones CC y CA según RGR N°02, documentos del TE4 y cotización.</small></span></a>
-    <a class="hero cot-hero" href="#/cotizaciones"><span class="ic">🧾</span><span><b>Cotizaciones</b><small>Arma cotizaciones profesionales de instalaciones y mantenciones, con IVA o boleta de honorarios, y envíalas en PDF.</small></span></a>
-    <a class="hero pt-hero" href="#/partidas"><span class="ic">🧮</span><span><b>¿Cuánto cobrar? Cotizar por partidas</b><small>Zanjas por metro, puntos, tableros, empalmes, cargadores, solar, puesta a tierra, motores y más: precio, lo que exige el RIC y cotización en PDF.</small></span></a>
-    <a class="hero memo-hero" href="#/memoria"><span class="ic">📐</span><span><b>Memoria de cálculo</b><small>Industrias, comercios y viviendas: cuadro de cargas, factor de potencia, alimentadores, cortocircuito, canalizaciones y puesta a tierra, con PDF.</small></span></a>
-    <a class="hero verif-hero" href="#/verificacion"><span class="ic">📋</span><span><b>Informes de verificación</b><small>Checklists editables de verificación inicial (RIC N°19), puesta a tierra (RIC N°06), IVIV del TE4 y viviendas de emergencia, con mediciones, fotos y PDF.</small></span></a>
-    <a class="hero cmd-hero" href="#/comandos"><span class="ic">🎛️</span><span><b>Esquemas de comandos de motores</b><small>15 circuitos de fuerza y mando con colores RIC, su lógica paso a paso, cómo dimensionarlos, checklist de protecciones y guía de fallas en terreno.</small></span></a>
-    <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
-    <div class="atajos">
-      <a href="#/biblioteca"><span class="ic">📚</span><b>Biblioteca</b><small>Pliegos, DS 8, manuales y guías</small></a>
-      <a href="#/clientes"><span class="ic">👥</span><b>Clientes</b><small>Contactos y cotizaciones</small></a>
-      <a href="#/cobros"><span class="ic">💵</span><b>Cobros</b><small>Pagos y deudas por obra</small></a>
-      <a href="#/historial"><span class="ic">🕘</span><b>Historial</b><small>Cálculos guardados</small></a>
-      <a href="#/respaldo"><span class="ic">💾</span><b>Respaldo</b><small>Guarda tus datos en el PC</small></a>
-    </div>
-    <h2 class="grupo-h">📜 Trámites y normativa SEC</h2><div class="tiles">${TRAMITES.map(tile).join('')}</div>
-    ${grupos}
-    <p class="disclaimer">Herramienta de apoyo. Los resultados, diagramas, planos y PDF son referenciales y pueden tener errores: compruébalos siempre. No reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>
-    ${esPlay() ? '<p class="disclaimer"><a href="#" id="mi-suscripcion">Administrar mi suscripción en Google Play</a></p>' : ''}`;
-  document.getElementById('mi-suscripcion')?.addEventListener('click', (e) => { e.preventDefault(); gestionarSuscripcion().catch(() => {}); });
+  app.innerHTML = `<div id="aviso-app"></div>
+    <form class="buscar-inicio" role="search"><input type="search" name="q" placeholder="Pregunta al RIC, ej: altura de la canalización" aria-label="Buscar en los pliegos RIC" enterkeyhint="search"><button type="submit">Buscar</button></form>
+    ${secciones}
+    <p class="disclaimer">Herramienta de apoyo. Los resultados, diagramas, planos y PDF son referenciales y pueden tener errores: compruébalos siempre. No reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>`;
+  $('.buscar-inicio', app).onsubmit = (e) => {
+    e.preventDefault();
+    const q = e.target.q.value.trim();
+    location.hash = q ? `#/preguntas?q=${encodeURIComponent(q)}` : '#/preguntas';
+  };
+  app.querySelectorAll('.sec-inicio').forEach((d) => d.addEventListener('toggle', () => {
+    const lista = [...app.querySelectorAll('.sec-inicio[open]')].map((x) => x.dataset.sec);
+    try { localStorage.setItem(ABIERTAS, JSON.stringify(lista)); } catch { /* sin espacio */ }
+  }));
   avisoVersion();
+}
+
+// Ajustes: Mis datos, apariencia, respaldo y la suscripción de Google Play
+let volverAjustes = '';
+function vistaAjustes(setTitle) {
+  setTitle('Ajustes');
+  app.innerHTML = `<div class="ajustes">
+    <a class="hero" href="#/cotizaciones/perfil" id="aj-perfil"><span class="ic">👤</span><span><b>Mis datos</b><small>Nombre, RUT, licencia SEC y logo para cotizaciones e informes.</small></span></a>
+    <a class="hero" href="#" id="aj-tema"><span class="ic">🎨</span><span><b>Apariencia</b><small>Elige el tema y los colores de la app.</small></span></a>
+    <a class="hero" href="#/respaldo" id="aj-resp"><span class="ic">💾</span><span><b>Respaldo</b><small>Guarda o recupera tus cotizaciones, clientes, informes y cálculos.</small></span></a>
+    ${esPlay() ? '<a class="hero" href="#" id="mi-suscripcion"><span class="ic">⭐</span><span><b>Mi suscripción</b><small>Administrarla en Google Play.</small></span></a>' : ''}
+  </div>`;
+  const desde = () => { volverAjustes = '#/ajustes'; };
+  $('#aj-perfil', app).onclick = () => { volverPerfil = '#/ajustes'; };
+  $('#aj-resp', app).onclick = desde;
+  $('#aj-tema', app).onclick = (e) => { e.preventDefault(); window.temaApp?.abrir(); };
+  document.getElementById('mi-suscripcion')?.addEventListener('click', (e) => { e.preventDefault(); gestionarSuscripcion().catch(() => {}); });
 }
 
 // En la app Android: si hay un APK más nuevo publicado, la app se bloquea hasta instalarlo.
@@ -1610,7 +1647,7 @@ function route() {
   const calc = CALCS.find((c) => c.id === id);
   const refv = REFS.find((r) => r.id === id);
   $('#hist').hidden = id === 'historial';
-  $('#perfil').hidden = id === 'cotizaciones/perfil';
+  $('#perfil').hidden = id === 'ajustes';
   if (id.startsWith('cotizaciones')) { $('#back').hidden = false; rutaCotizaciones(app, id.split('/')[1], { state, setTitle }); }
   else if (id.startsWith('clientes')) { $('#back').hidden = false; rutaClientes(app, id.split('/')[1], { state, setTitle }); }
   else if (id.startsWith('cobros')) { $('#back').hidden = false; rutaCobros(app, id.split('/')[1], { setTitle }, params); }
@@ -1629,6 +1666,7 @@ function route() {
   else if (id === 'historial') { $('#back').hidden = false; vistaHistorial(app, state, save, setTitle, CALCS); }
   else if (id === 'memoria') { $('#back').hidden = false; vistaMemoria(app, state, save, setTitle); }
   else if (id === 'instalacion') { $('#back').hidden = false; vistaAsistente(app, state, save, setTitle); }
+  else if (id === 'ajustes') { $('#back').hidden = false; vistaAjustes(setTitle); }
   else if (id === 'respaldo') { $('#back').hidden = false; vistaRespaldo(app, setTitle); }
   else if (id === 'instalacion-fv') { $('#back').hidden = false; vistaFV(app, state, save, setTitle); }
   else if (refv) vistaRef(refv);
@@ -1641,6 +1679,8 @@ function route() {
 function atras() {
   const h = location.hash;
   if (h === '#/cotizaciones/perfil' && volverPerfil != null) { const v = volverPerfil; volverPerfil = null; return v; }
+  if (h === '#/ajustes') { const v = origenAjustes; origenAjustes = ''; return v === '#/ajustes' ? '' : v; }
+  if (h === '#/respaldo' && volverAjustes) { const v = volverAjustes; volverAjustes = ''; return v; }
   if (h.startsWith('#/cotizaciones/')) return destinoAtras();
   if (/^#\/clientes\/./.test(h)) return '#/clientes';
   if (/^#\/cobros\/./.test(h)) return '#/cobros';
@@ -1654,10 +1694,11 @@ function atras() {
 
 $('#back').onclick = () => { const d = atras(); if (d != null) location.hash = d; };
 $('#hist').onclick = () => { location.hash = '#/historial'; };
-// Botón de arriba "Mis datos": abre los datos del instalador para las cotizaciones desde cualquier pantalla,
-// y la flecha ‹ vuelve a donde estaba
+// Botón de arriba ⚙ Ajustes (Mis datos, Apariencia, Respaldo y suscripción): se abre desde cualquier
+// pantalla y la flecha ‹ vuelve a donde estaba
 let volverPerfil = null;
-$('#perfil').onclick = () => { volverPerfil = location.hash || '#/'; location.hash = '#/cotizaciones/perfil'; };
+let origenAjustes = '';
+$('#perfil').onclick = () => { origenAjustes = location.hash || ''; location.hash = '#/ajustes'; };
 window.addEventListener('hashchange', route);
 route();
 
