@@ -19,10 +19,15 @@ export function tokens(s) {
 }
 
 let INDEX = null;
-export async function cargarIndice(url = './ric-index.json') {
+// Une el texto de los pliegos con las consultas y respuestas publicadas por la SEC (faq-sec.json)
+export function unir(data, extra) {
+  if (!extra?.chunks?.length) return data;
+  return { titulos: { ...data.titulos, ...extra.titulos }, chunks: [...data.chunks, ...extra.chunks] };
+}
+export async function cargarIndice(url = './ric-index.json', urlFaq = './faq-sec.json') {
   if (INDEX) return INDEX;
-  const data = await fetch(url).then((r) => r.json());
-  return (INDEX = construir(data));
+  const [data, faq] = await Promise.all([fetch(url).then((r) => r.json()), fetch(urlFaq).then((r) => r.json()).catch(() => null)]);
+  return (INDEX = construir(unir(data, faq)));
 }
 export function construir(data) {
   const docs = data.chunks.map((c) => {
@@ -104,6 +109,7 @@ const SUGERENCIAS = [
   '¿Qué conductores se usan en lugares de reunión de personas?',
   '¿Cuál es la resistencia máxima de la puesta a tierra de servicio?',
   '¿Qué enchufes se permiten en el baño?',
+  '¿Se pueden usar circuitos mixtos en una casa?',
 ];
 
 export function vistaBuscador(app, setTitle, { q: q0 = '', pliego = null } = {}) {
@@ -113,7 +119,7 @@ export function vistaBuscador(app, setTitle, { q: q0 = '', pliego = null } = {})
       <label class="field"><span>Escribe tu pregunta</span><input id="q" type="search" enterkeyhint="search" placeholder="Ej: a qué altura del piso va la canalización"></label>
       ${pliego ? '' : `<div class="sug">${SUGERENCIAS.map((s) => `<button type="button" class="chip">${s}</button>`).join('')}</div>`}
     </form>
-    <section id="qres"><p class="note">Busca en el texto de los 19 pliegos RIC y las 6 instrucciones técnicas RGR de generación distribuida. Muestra los puntos que responden tu pregunta, con su número para que lo cites. Funciona sin internet.</p></section>`;
+    <section id="qres"><p class="note">Busca en el texto de los 19 pliegos RIC, las 6 instrucciones técnicas RGR de generación distribuida y 53 consultas respondidas por la SEC. Muestra los puntos que responden tu pregunta, con su número para que lo cites. Funciona sin internet.</p></section>`;
   const input = app.querySelector('#q');
   const out = app.querySelector('#qres');
   input.value = q0;
@@ -126,7 +132,7 @@ export function vistaBuscador(app, setTitle, { q: q0 = '', pliego = null } = {})
     const r = buscar(idx, q, pliego ? 15 : 8, pliego);
     if (!r.length) { out.innerHTML = `<p class="placeholder">No encontré puntos que coincidan${pliego ? ` en ${pliego}` : ''}. Prueba con otras palabras, por ejemplo "altura", "ducto", "diferencial".</p>`; return; }
     out.innerHTML = r.map((x, i) => `<article class="result hit">
-        <div class="hit-h"><b>${x.pliego}${x.punto ? `, punto ${x.punto}` : ''}</b><small>${x.titulo || ''}</small></div>
+        <div class="hit-h"><b>${x.pliego === 'Consulta SEC' ? `💬 Respuesta oficial SEC N°${x.punto}` : x.pliego === 'Oficio SEC' ? `📄 ${x.punto}` : `${x.pliego}${x.punto ? `, punto ${x.punto}` : ''}`}</b><small>${x.titulo || ''}</small></div>
         <p class="hit-t" data-i="${i}">${resaltar(x.texto, x.terms)}</p>
         ${x.texto.length > 420 ? `<button type="button" class="more" data-i="${i}">Ver punto completo</button>` : ''}
       </article>`).join('') + '<p class="disclaimer">Texto extraído de los pliegos. Verifica siempre en el documento oficial vigente de la SEC.</p>';

@@ -21,6 +21,8 @@ import { rutaCobros } from './cobros-ui.js';
 import { rutaVerificacion } from './verificacion-ui.js';
 import { rutaPartidas } from './partidas-ui.js';
 import { rutaComandos } from './comandos-ui.js';
+import { rutaIVIV } from './iviv-ui.js';
+import { vistaAlumbrado, vistaNormaAplica, vistaEmpalmes, vistaCatastrofe } from './guias-ui.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const fmt = (x, d = 2) => (x == null || Number.isNaN(x) || !Number.isFinite(x) ? '–' : Number(x).toLocaleString('es-CL', { maximumFractionDigits: d, minimumFractionDigits: 0 }));
@@ -1396,6 +1398,13 @@ const GRUPOS_HOME = [
   { id: 'clima', titulo: '❄️ Climatización' },
   { id: 'ref', titulo: '📖 Referencias rápidas' },
 ];
+const TRAMITES = [
+  { id: 'iviv', icon: '📸', titulo: 'Informe visual IVIV', sub: 'Fotos con GPS para el TE4 · RGR N°01' },
+  { id: 'alumbrado', icon: '🛣️', titulo: 'Alumbrado público', sub: 'Clases, lux y memoria TE2 · DS 2 y 51' },
+  { id: 'norma-aplica', icon: '⚖️', titulo: '¿NCh 4/2003 o RIC?', sub: 'Según el permiso de edificación' },
+  { id: 'empalmes', icon: '🔌', titulo: 'Empalmes por distribuidora', sub: 'Estándares oficiales · RIC N°01 5.1' },
+  { id: 'catastrofe', icon: '🔥', titulo: 'Catástrofe Ñuble y Biobío', sub: 'Procedimiento de excepción 2026' },
+];
 const tile = (c) => `<a class="tile" href="#/${c.id}"><span class="ic">${c.icon}</span><b>${c.titulo}</b><small>${c.sub}</small></a>`;
 
 function home() {
@@ -1411,7 +1420,7 @@ function home() {
     <a class="hero cot-hero" href="#/cotizaciones"><span class="ic">🧾</span><span><b>Cotizaciones</b><small>Arma cotizaciones profesionales de instalaciones y mantenciones, con IVA o boleta de honorarios, y envíalas en PDF.</small></span></a>
     <a class="hero pt-hero" href="#/partidas"><span class="ic">🧮</span><span><b>¿Cuánto cobrar? Cotizar por partidas</b><small>Zanjas por metro, puntos, tableros, empalmes, cargadores, solar, puesta a tierra, motores y más: precio, lo que exige el RIC y cotización en PDF.</small></span></a>
     <a class="hero memo-hero" href="#/memoria"><span class="ic">📐</span><span><b>Memoria de cálculo</b><small>Industrias, comercios y viviendas: cuadro de cargas, factor de potencia, alimentadores, cortocircuito, canalizaciones y puesta a tierra, con PDF.</small></span></a>
-    <a class="hero verif-hero" href="#/verificacion"><span class="ic">📋</span><span><b>Informes de verificación</b><small>Checklists editables de verificación inicial (RIC N°19) y de puesta a tierra (RIC N°06), con mediciones, fotos y PDF.</small></span></a>
+    <a class="hero verif-hero" href="#/verificacion"><span class="ic">📋</span><span><b>Informes de verificación</b><small>Checklists editables de verificación inicial (RIC N°19), puesta a tierra (RIC N°06), IVIV del TE4 y viviendas de emergencia, con mediciones, fotos y PDF.</small></span></a>
     <a class="hero cmd-hero" href="#/comandos"><span class="ic">🎛️</span><span><b>Esquemas de comandos de motores</b><small>15 circuitos de fuerza y mando con colores RIC, su lógica paso a paso, cómo dimensionarlos, checklist de protecciones y guía de fallas en terreno.</small></span></a>
     <a class="hero alt" href="#/preguntas"><span class="ic">💬</span><span><b>Preguntas RIC</b><small>Escribe una duda, por ejemplo "a qué altura va la canalización", y ve los puntos del pliego que la responden.</small></span></a>
     <div class="atajos">
@@ -1421,6 +1430,7 @@ function home() {
       <a href="#/historial"><span class="ic">🕘</span><b>Historial</b><small>Cálculos guardados</small></a>
       <a href="#/respaldo"><span class="ic">💾</span><b>Respaldo</b><small>Guarda tus datos en el PC</small></a>
     </div>
+    <h2 class="grupo-h">📜 Trámites y normativa SEC</h2><div class="tiles">${TRAMITES.map(tile).join('')}</div>
     ${grupos}
     <p class="disclaimer">Herramienta de apoyo. Los resultados, diagramas, planos y PDF son referenciales y pueden tener errores: compruébalos siempre. No reemplazan el proyecto firmado por un instalador autorizado ni la revisión del pliego vigente.</p>
     ${esPlay() ? '<p class="disclaimer"><a href="#" id="mi-suscripcion">Administrar mi suscripción en Google Play</a></p>' : ''}`;
@@ -1604,6 +1614,11 @@ function route() {
   else if (id.startsWith('cobros')) { $('#back').hidden = false; rutaCobros(app, id.split('/')[1], { setTitle }, params); }
   else if (id.startsWith('partidas')) { $('#back').hidden = false; rutaPartidas(app, id.split('/')[1], { setTitle }); }
   else if (id.startsWith('comandos')) { $('#back').hidden = false; rutaComandos(app, id.split('/')[1], { setTitle }); }
+  else if (id === 'iviv' || id.startsWith('iviv/')) { $('#back').hidden = false; rutaIVIV(app, id.split('/')[1], { setTitle }, params); }
+  else if (id === 'alumbrado') { $('#back').hidden = false; vistaAlumbrado(app, setTitle); }
+  else if (id === 'norma-aplica') { $('#back').hidden = false; vistaNormaAplica(app, setTitle); }
+  else if (id === 'empalmes') { $('#back').hidden = false; vistaEmpalmes(app, setTitle); }
+  else if (id === 'catastrofe') { $('#back').hidden = false; vistaCatastrofe(app, setTitle); }
   else if (id.startsWith('verificacion')) { $('#back').hidden = false; rutaVerificacion(app, id.split('/')[1], { setTitle }, params); }
   else if (id === 'preguntas') { $('#back').hidden = false; vistaBuscador(app, setTitle, { q: params.get('q') || '', pliego: params.get('p') }); }
   else if (id === 'biblioteca') { $('#back').hidden = false; vistaBiblioteca(app, setTitle); }
@@ -1627,6 +1642,7 @@ function atras() {
   if (/^#\/cobros\/./.test(h)) return '#/cobros';
   if (/^#\/partidas\/./.test(h)) return '#/partidas';
   if (/^#\/verificacion\/./.test(h)) return '#/verificacion';
+  if (/^#\/iviv\/./.test(h)) return '#/iviv';
   if (/^#\/comandos\/./.test(h)) return '#/comandos';
   if (h.startsWith('#/preguntas?p=') && history.length > 1) { history.back(); return null; }
   return '';

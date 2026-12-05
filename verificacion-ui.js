@@ -1,5 +1,6 @@
 // Pantallas de los informes de verificación inicial (RIC N°19) y de puesta a tierra (RIC N°06).
-import { TIPOS_INFORME, ESTADOS_ITEM, PLANTILLAS, nuevoInforme, avance, evaluarCircuito, evaluarSPT, calibracionVigente, conclusionSugerida, plantillaDesde, seccionesDesde, MIN_AISLACION, T_DIF_MAX, CAIDA_MAX } from './verificacion.js';
+import { TIPOS_INFORME, ESTADOS_ITEM, PLANTILLAS, nuevoInforme, avance, evaluarCircuito, evaluarSPT, calibracionVigente, conclusionSugerida, plantillaDesde, seccionesDesde, MIN_AISLACION, T_DIF_MAX, CAIDA_MAX, aUTM, textoUTM } from './verificacion.js';
+import { obtenerGPS } from './iviv-ui.js';
 import { generarPDFInforme, nombreArchivoInforme } from './pdf-verificacion.js';
 import { fechaLarga } from './pdf-cotizacion.js';
 import { esNativo, guardarArchivo, compartirArchivo } from './nativo.js';
@@ -43,6 +44,7 @@ function lista(app, ctx) {
   app.innerHTML = `
     <p class="intro">Checklists para revisar la instalación en terreno, anotar las mediciones y entregar el informe en PDF. Puedes agregar, cambiar o quitar puntos.</p>
     ${Object.entries(TIPOS_INFORME).map(([k, t]) => `<a class="hero verif-hero" href="#/verificacion/nueva?tipo=${k}"><span class="ic">${t.icon}</span><span><b>+ Nuevo informe: ${t.titulo}</b><small>${t.sub}</small></span></a>`).join('')}
+    <a class="hero verif-hero" href="#/iviv"><span class="ic">📸</span><span><b>Informe visual IVIV (TE4)</b><small>Fotos georreferenciadas de la instalación fotovoltaica en el orden que pide la RGR N°01/2024, con PDF.</small></span></a>
     <h3>Mis informes</h3>
     <section>${ins.length ? ins.map((x) => {
       const a = avance(x); const T = TIPOS_INFORME[x.tipo];
@@ -111,7 +113,15 @@ function editor(app, inf, ctx) {
     </div>`;
   };
 
-  const medicionesHTML = () => (inf.tipo === 'inicial' ? `
+  const emergHTML = () => `
+    <h3>${inf.tipo === 'emergF' ? 'Datos de la vivienda de emergencia' : 'Datos de la instalación'}</h3>
+    <div class="g2">${g('datos.numCliente', 'N° de cliente')}${g('datos.region', 'Región', 'placeholder="Ñuble o Biobío"')}</div>
+    ${inf.tipo === 'emergF' ? `<div class="g2">${g('datos.fibe', 'N° FIBE (SENAPRED)')}${g('datos.celular', 'Celular del propietario', 'inputmode="tel"')}</div>
+      <div class="g2">${g('datos.hora', 'Hora', 'type="time"')}<label><span>Coordenada (UTM)</span><input data-p="datos.utm" value="${esc(d.utm)}" placeholder="Huso 18S · E … · N …"></label></div>
+      <button type="button" class="ghost" data-a="gps">📍 Usar mi ubicación (UTM)</button>` : `<div class="g2">${g('datos.profesion', 'Profesión del instalador')}${g('datos.clase', 'Clase de licencia', 'placeholder="A, B, C o D"')}</div>`}
+    <p class="note">${inf.tipo === 'emergF' ? 'Si alguna prueba no cumple o hay riesgo, la instalación queda desconectada y se informa a SENAPRED. Si cumple, el TE1 "Proceso Catástrofe" se declara dentro de 5 días hábiles desde las pruebas y la conexión al empalme provisional, adjuntando este anexo y un plano o croquis (con coordenadas en sectores rurales).' : 'El certificado es requisito para que la distribuidora energice con el empalme definitivo; tiene 10 días hábiles desde que lo recibe para normalizar el empalme. Rige hasta el 31-12-2026.'}</p>`;
+
+  const medicionesHTML = () => (inf.tipo === 'emergF' || inf.tipo === 'emergE' ? emergHTML() : inf.tipo === 'inicial' ? `
     <h3>Datos de la instalación</h3>
     <div class="g2">
       ${sel('datos.sistema', 'Sistema', { mono: 'Monofásico', tri: 'Trifásico' })}
@@ -253,6 +263,12 @@ function editor(app, inf, ctx) {
     if (a === 'addlect') { d.lecturas.push({ punto: '', dist: '', r: '' }); guardar(); keep(); }
     if (a === 'dellect') { d.lecturas.splice(Number(b.closest('.vf-lect').dataset.li), 1); guardar(); keep(); }
     if (a === 'delfoto') { inf.fotos.splice(Number(b.closest('figure').dataset.fi), 1); guardar(); keep(); }
+    if (a === 'gps') {
+      msg('Buscando ubicación…');
+      const p = await obtenerGPS();
+      if (!p) { msg('No se pudo obtener la ubicación. Activa el GPS y acepta el permiso.'); return; }
+      d.utm = textoUTM(aUTM(p.lat, p.lon)); guardar(); keep(); msg(`Ubicación: ${p.lat.toFixed(6)}, ${p.lon.toFixed(6)} (±${Math.round(p.prec)} m).`);
+    }
     if (a === 'sugerir') { inf.conclusion = conclusionSugerida(inf); guardar(); keep(); }
     if (a === 'pdf' || a === 'share') accionPDF(a);
     if (a === 'dup') {
