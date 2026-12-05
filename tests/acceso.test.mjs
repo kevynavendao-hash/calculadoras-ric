@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { huellaDe, codigoCorrecto } from '../acceso.js';
 
@@ -18,13 +20,15 @@ test('un código cualquiera no entra', async () => {
 
 test('la app oficial carga el código de acceso y la de prueba no', () => {
   const www = new URL('../tools/www.mjs', import.meta.url).pathname;
-  const idx = () => fs.readFileSync(new URL('../www/index.html', import.meta.url), 'utf8');
-  const existe = () => fs.existsSync(new URL('../www/acceso.js', import.meta.url));
-  execFileSync(process.execPath, [www], { env: { ...process.env, PRUEBA: '1' }, stdio: 'ignore' });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'www-acceso-'));
+  const idx = () => fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+  const existe = () => fs.existsSync(path.join(dir, 'acceso.js'));
+  execFileSync(process.execPath, [www], { env: { ...process.env, PRUEBA: '1', WWW_DESTINO: dir }, stdio: 'ignore' });
   assert.doesNotMatch(idx(), /acceso\.js/);
   assert.equal(existe(), false);
   const { PRUEBA, ...sinPrueba } = process.env;
-  execFileSync(process.execPath, [www], { env: sinPrueba, stdio: 'ignore' });
+  execFileSync(process.execPath, [www], { env: { ...sinPrueba, WWW_DESTINO: dir }, stdio: 'ignore' });
   assert.match(idx(), /acceso\.js/);
   assert.equal(existe(), true);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

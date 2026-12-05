@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const raiz = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const destino = path.join(raiz, 'www');
+// WWW_DESTINO: otra carpeta de salida (las pruebas usan una propia para no pisarse al correr en paralelo)
+const destino = process.env.WWW_DESTINO ? path.resolve(process.env.WWW_DESTINO) : path.join(raiz, 'www');
 // Tres versiones de la app Android:
 //  - normal (APK de GitHub): pide el código de acceso fijo (acceso.js) y se cierra en la fecha de cierre.js.
 //  - PRUEBA=1: activación con código que caduca (prueba-licencia.js) y también se cierra con cierre.js.
