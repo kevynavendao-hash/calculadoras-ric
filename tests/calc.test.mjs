@@ -34,3 +34,26 @@ test('ducto subterráneo tabla 4.29', () => {
   assert.ok(C.dimensionarDucto([{ familia: 'fuerza', S: 10, n: 4 }, { familia: 'fuerza', S: 6, n: 1 }], { subterraneo: true }).d >= 40);
 });
 test('ducto embutido tabla 4.17', () => assert.equal(C.dimensionarDucto([{ familia: 'dom', S: 2.5, n: 3 }]).d, 20));
+
+test('triángulo de potencias: P y cos φ entregan Q, S e I (trifásico)', () => {
+  const r = C.trianguloPotencias({ sistema: 'tri', V: 380, P: 15000, fp: 0.9 });
+  near(r.S, 16666.67); near(r.Q, 7264.83); near(r.I, 25.32);
+});
+test('triángulo de potencias: P y Q, S y P, o V, I y cos φ', () => {
+  let r = C.trianguloPotencias({ sistema: 'mono', V: 220, P: 3000, Q: 4000 });
+  near(r.S, 5000); near(r.fp, 0.6); near(r.I, 22.73);
+  r = C.trianguloPotencias({ sistema: 'mono', S: 5000, P: 4000 });
+  near(r.Q, 3000); near(r.fp, 0.8); assert.equal(r.I, null);
+  r = C.trianguloPotencias({ sistema: 'mono', V: 220, I: 10, fp: 0.8 });
+  near(r.P, 1760); near(r.Q, 1320); near(r.S, 2200);
+  r = C.trianguloPotencias({ sistema: 'tri', Q: 3000, fp: 0.8 });
+  near(r.S, 5000); near(r.P, 4000);
+});
+test('triángulo de potencias: solo P toma cos φ = 1; datos imposibles o incoherentes se avisan', () => {
+  const r = C.trianguloPotencias({ sistema: 'mono', V: 220, P: 2200 });
+  assert.equal(r.supuestoFp, true); near(r.I, 10); near(r.Q, 0);
+  assert.ok(C.trianguloPotencias({ P: 5000, S: 4000 }).error);
+  assert.ok(C.trianguloPotencias({ P: 1000, fp: 1.2 }).error);
+  assert.equal(C.trianguloPotencias({ V: 220, P: 3000, Q: 4000, S: 6000 }).incoherente, true);
+  assert.equal(C.trianguloPotencias({ V: 220 }), null);
+});
