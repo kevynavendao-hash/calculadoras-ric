@@ -11,6 +11,8 @@ import { paramsDesdeEstado } from './asistente.js';
 import { generarPDF, nombreArchivo, fechaLarga, sumarDias } from './pdf-cotizacion.js';
 import { esNativo, guardarArchivo, compartirArchivo, abrirExterno } from './nativo.js';
 import { obrasDeCliente, obraDeCotizacion } from './cobros-ui.js';
+import { sincronizar, revisarCotizacion, textoCambios, porDesc, nivel } from './bodega.js';
+import { leerBodega, guardarBodega, cantTxt } from './bodega-ui.js';
 
 const KEY = 'ric-cotiz-v1';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -50,10 +52,13 @@ const conPrecios = (items) => aplicarPrecios(preciosDesdeTarifas(items, db.tarif
 // A dónde vuelve el botón ‹ desde "Tarifas de mano de obra" si se abrió desde una cotización
 let volver = null;
 export const destinoAtras = () => { const v = volver; volver = null; return v || '#/cotizaciones'; };
-const guardar = () => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { alert('No hay espacio para guardar. Prueba con un logo más liviano.'); } };
+// Cotización abierta en el editor: al guardar se deja la bodega al día con ella (si la bodega está activa)
+let enEdicion = null;
+const guardar = () => { enEdicion?.(); try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { alert('No hay espacio para guardar. Prueba con un logo más liviano.'); } };
 
 export function rutaCotizaciones(app, sub, ctx) {
   db = iniciar(cargar());
+  enEdicion = null;
   if (sub !== 'tarifas') volver = null;
   if (!sub) return lista(app, ctx);
   if (sub === 'perfil') return perfil(app, ctx);
@@ -335,6 +340,9 @@ function editor(app, c, ctx) {
   ctx.setTitle(`Cotización N° ${c.numero}`);
   const p = db.perfil;
   c.cliente ??= {};
+  // Bodega: descuenta lo que usa la cotización cuando queda aceptada y lo devuelve si cambia de estado
+  const syncBodega = (op = {}) => { const b = leerBodega(); if (!b.activa) return []; const ch = sincronizar(b, c, op); if (ch.length) guardarBodega(b); return ch; };
+  enEdicion = () => syncBodega();
   const itemHTML = (i, idx) => `<div class="item" data-i="${idx}">
       <div class="rec-h"><textarea data-k="desc" rows="${Math.min(4, Math.max(1, Math.ceil(String(i.desc || '').length / 34)))}" placeholder="Descripción del ítem">${esc(i.desc)}</textarea><button type="button" class="del" data-del="item" aria-label="Quitar">✕</button></div>
       <div class="sugs"></div>
@@ -389,6 +397,7 @@ function editor(app, c, ctx) {
       <button type="button" class="add" id="tarif">🛠 Agregar mano de obra desde mis tarifas</button>
       <div id="picker"></div>
       ${Object.keys(GRUPOS).map(grupoHTML).join('')}
+      <div id="bodbox"></div>
       <h3>Totales</h3>
       <div class="g2">
         <label class="field"><span>Modalidad</span><select data-q="modalidad">${Object.entries(MODALIDADES).map(([k, l]) => `<option value="${k}" ${c.modalidad === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -426,6 +435,26 @@ function editor(app, c, ctx) {
     const sinPrecio = c.items.filter((i) => i.desc && (i.precio === '' || i.precio == null)).length;
     document.getElementById('tot').innerHTML = `<table class="kv">${h}</table><div class="big">Total ${pesos(t.total)}</div>
       ${sinPrecio ? `<p class="warn">${sinPrecio} ítem${sinPrecio > 1 ? 's' : ''} sin precio.</p>` : ''}`;
+    pintarBodega();
+  };
+  const pintarBodega = () => {
+    const el = document.getElementById('bodbox'); if (!el) return;
+    const b = leerBodega();
+    if (!b.activa || !b.materiales.length) { el.innerHTML = ''; return; }
+    const r = revisarCotizacion(b, c);
+    if (!r.length) { el.innerHTML = '<p class="min">📦 Ningún material de esta cotización está en tu bodega (se enlazan por el mismo nombre).</p>'; return; }
+    const faltan = r.filter((x) => x.falta);
+    const descontada = c.estado === 'aceptada' && c.bodegaDesc;
+    const pl = (n) => `${n} material${n === 1 ? '' : 'es'}`;
+    el.innerHTML = `<div class="result bod-cot${faltan.length ? ' bod-falta' : ''}">
+      <b>${faltan.length ? `⚠️ Falta stock en bodega de ${pl(faltan.length)}` : `📦 Hay stock en bodega para ${r.length === 1 ? 'el material' : `los ${r.length} materiales`} de tu bodega`}</b>
+      <ul>${r.map((x) => `<li${x.falta ? ' class="warn"' : ''}>${esc(x.desc)}: usas ${cantTxt(x.cant)}, ${descontada ? 'tenías' : 'hay'} ${cantTxt(x.hay)} ${esc(x.unidad)}${x.falta ? ` · <b>faltan ${cantTxt(x.falta)}</b>` : x.bajoMin ? ` · <span class="warn-s">queda bajo el mínimo</span>` : ''}</li>`).join('')}</ul>
+      <small class="min">${descontada ? 'Estos materiales ya se descontaron de la bodega. Si cambias el estado o eliminas la cotización, vuelven.'
+        : c.estado === 'aceptada' ? 'Esta cotización se aceptó antes de activar la bodega, por eso no descontó materiales.' : 'Se descuentan de la bodega cuando marques la cotización como Aceptada.'}</small>
+      ${c.estado === 'aceptada' && !c.bodegaDesc ? '<div class="actions"><button type="button" id="boddesc" class="ghost">Descontar ahora de la bodega</button></div>' : ''}
+    </div>`;
+    const bd = el.querySelector('#boddesc');
+    if (bd) bd.onclick = () => { const ch = syncBodega({ forzar: true }); guardar(); pintarBodega(); msg(ch.length ? `Listo: ${textoCambios(ch)}.` : 'No había materiales que descontar.'); };
   };
   const chkRut = () => {
     const el = document.getElementById('rutc');
@@ -462,7 +491,15 @@ function editor(app, c, ctx) {
     });
     form.addEventListener('change', (e) => {
       const el = e.target;
-      if (el.tagName === 'SELECT' && el.dataset.q) { c[el.dataset.q] = el.value; guardar(); pintarTotales(); return; }
+      if (el.tagName === 'SELECT' && el.dataset.q) {
+        const antes = c.estado;
+        c[el.dataset.q] = el.value;
+        if (el.dataset.q === 'estado' && antes !== c.estado) {
+          const ch = syncBodega({ forzar: c.estado === 'aceptada' });
+          if (ch.length) msg(`📦 ${textoCambios(ch)}.`);
+        }
+        guardar(); pintarTotales(); return;
+      }
       if (el.dataset.rec !== undefined) {
         const id = el.dataset.rec;
         if (el.checked) { const r = db.recargos.find((x) => x.id === id); if (r && !c.recargos.some((x) => x.id === id)) c.recargos.push({ id, nombre: r.nombre, pct: Number(r.pct) || 0 }); }
@@ -553,11 +590,13 @@ function editor(app, c, ctx) {
     };
     app.querySelector('#dup').onclick = () => {
       const d = { ...structuredClone(c), id: nuevoId(), numero: String(db.perfil.siguiente || 1).padStart(4, '0'), fecha: new Date().toISOString().slice(0, 10), estado: 'borrador' };
+      delete d.bodegaDesc;
       db.perfil.siguiente = (db.perfil.siguiente || 1) + 1;
       db.cotizaciones.push(d); guardar(); location.hash = `#/cotizaciones/${d.id}`;
     };
     app.querySelector('#del').onclick = () => {
-      if (!confirm(`¿Eliminar la cotización N° ${c.numero}? No se puede deshacer.`)) return;
+      if (!confirm(`¿Eliminar la cotización N° ${c.numero}? No se puede deshacer.${c.bodegaDesc && Object.keys(c.bodegaDesc).length ? ' Sus materiales vuelven a la bodega.' : ''}`)) return;
+      syncBodega({ eliminada: true }); enEdicion = null;
       db.cotizaciones = db.cotizaciones.filter((x) => x.id !== c.id); guardar(); location.hash = '#/cotizaciones';
     };
   }
@@ -569,10 +608,12 @@ function editor(app, c, ctx) {
     if (box.dataset.tipo === 'mat' && box.innerHTML) { box.innerHTML = ''; return; }
     box.dataset.tipo = 'mat';
     const sel = {};
+    const bod = leerBodega();
+    const enBodega = (x) => { if (!bod.activa) return ''; const m = porDesc(bod, x.desc); return m ? ` · <span class="${nivel(m) === 'ok' ? '' : 'warn'}">En bodega: ${cantTxt(m.stock)} ${esc(m.unidad)}</span>` : ''; };
     const filas = (q) => Object.entries(CATEGORIAS_MAT).map(([k, l]) => {
       const xs = db.precios.map((x, i) => [x, i]).filter(([x]) => x.desc && catDe(x) === k && (!q || coincideMaterial(x, q)));
       return xs.length ? `<details ${q || xs.length <= 8 ? 'open' : ''}><summary>${l} (${xs.length})</summary>${xs.map(([x, i]) => `<div class="pk" data-pk="${i}">
-        <div class="pk-d">${esc(x.desc)}<small>${x.precio === '' || x.precio == null ? 'Sin precio' : `${pesos(x.precio)} / ${esc(x.unidad)}`}</small></div>
+        <div class="pk-d">${esc(x.desc)}<small>${x.precio === '' || x.precio == null ? 'Sin precio' : `${pesos(x.precio)} / ${esc(x.unidad)}`}${enBodega(x)}</small></div>
         <div class="step"><button type="button" data-pm="-1" aria-label="Menos">−</button><input data-pq inputmode="decimal" placeholder="0" value="${sel[i] ? String(sel[i]).replace('.', ',') : ''}"><button type="button" data-pm="1" aria-label="Más">+</button></div>
       </div>`).join('')}</details>` : '';
     }).join('') || '<p class="placeholder">Ningún material coincide.</p>';

@@ -102,6 +102,7 @@ export const TRAZOS = {"briefcase":"<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 
   "plus":"<path d=\"M5 12h14\"/><path d=\"M12 5v14\"/>",
   "mail":"<path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\"/><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\"/>"};
 export const ICONOS = {"▶":["play","green"],
+  "📦":["package","orange"],
   "📜":["scroll-text","orange"],
   "💼":["briefcase","purple"],
   "🗂":["folder-open","blue"],
