@@ -1594,6 +1594,7 @@ function route() {
   const calc = CALCS.find((c) => c.id === id);
   const refv = REFS.find((r) => r.id === id);
   $('#hist').hidden = id === 'historial';
+  $('#perfil').hidden = id === 'cotizaciones/perfil';
   if (id.startsWith('cotizaciones')) { $('#back').hidden = false; rutaCotizaciones(app, id.split('/')[1], { state, setTitle }); }
   else if (id.startsWith('clientes')) { $('#back').hidden = false; rutaClientes(app, id.split('/')[1], { state, setTitle }); }
   else if (id.startsWith('cobros')) { $('#back').hidden = false; rutaCobros(app, id.split('/')[1], { setTitle }, params); }
@@ -1616,6 +1617,7 @@ function route() {
 // A dónde vuelve la flecha ‹
 function atras() {
   const h = location.hash;
+  if (h === '#/cotizaciones/perfil' && volverPerfil != null) { const v = volverPerfil; volverPerfil = null; return v; }
   if (h.startsWith('#/cotizaciones/')) return destinoAtras();
   if (/^#\/clientes\/./.test(h)) return '#/clientes';
   if (/^#\/cobros\/./.test(h)) return '#/cobros';
@@ -1628,6 +1630,10 @@ function atras() {
 
 $('#back').onclick = () => { const d = atras(); if (d != null) location.hash = d; };
 $('#hist').onclick = () => { location.hash = '#/historial'; };
+// Botón de arriba "Mis datos": abre los datos del instalador para las cotizaciones desde cualquier pantalla,
+// y la flecha ‹ vuelve a donde estaba
+let volverPerfil = null;
+$('#perfil').onclick = () => { volverPerfil = location.hash || '#/'; location.hash = '#/cotizaciones/perfil'; };
 window.addEventListener('hashchange', route);
 route();
 
