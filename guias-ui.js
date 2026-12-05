@@ -1,0 +1,206 @@
+// Pantallas de normativa complementaria: alumbrado público (TE2), qué norma aplica (NCh 4/2003 o RIC),
+// estándares de empalmes por distribuidora y procedimiento de excepción por catástrofe (Ñuble y Biobío 2026).
+import * as AP from './alumbrado.js';
+import { queNormaAplica, DISTRIBUIDORAS, PAGINA_EMPALMES_SEC, PLAZO_ETAPAS } from './norma.js';
+import { abrirExterno } from './nativo.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (x, d = 1) => (Number.isFinite(x) ? x.toLocaleString('es-CL', { maximumFractionDigits: d }) : '—');
+const num = (v) => { const s = String(v ?? '').trim().replace(',', '.'); if (!s) return null; const x = Number(s); return Number.isFinite(x) ? x : null; };
+const KEY = 'ric-calc-v1';
+const leerEstado = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };
+const guardarEstado = (k, v) => { const s = leerEstado(); s[k] = v; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* sin espacio */ } };
+const enlacesExternos = (host) => host.addEventListener('click', (e) => { const a = e.target.closest('a[data-ext]'); if (a) { e.preventDefault(); abrirExterno(a.href); } });
+const hoy = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+// ---------- Alumbrado público ----------
+export function vistaAlumbrado(app, setTitle) {
+  setTitle('Alumbrado público (TE2)');
+  const st = { via: 'P', viaM: '4', transito: 'medio', control: 'bueno', peatones: '150', historica: false, claseMAcera: 'M4', espacio: 'plaza',
+    disposicion: 'unilateral', flujo: '12000', fu: '40', fm: '0.85', ancho: '7', vano: '30', altura: '8', pavimento: 'R3', checks: {}, ...(leerEstado().alumbrado || {}) };
+  const host = document.createElement('div');
+  app.replaceChildren(host);
+  const seg = (id, ops) => `<div class="seg">${Object.entries(ops).map(([v, t]) => `<button type="button" data-k="${id}" data-v="${v}" class="${st[id] === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const sel = (id, l, ops) => `<label class="field"><span>${l}</span><select data-k="${id}">${Object.entries(ops).map(([v, t]) => `<option value="${esc(v)}" ${st[id] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+  const inp = (id, l, extra = '') => `<label><span>${l}</span><input data-k="${id}" value="${esc(st[id])}" inputmode="decimal" ${extra}></label>`;
+
+  const clase = () => {
+    if (st.via === 'M') { const v = AP.VIAS_M.find((x) => x.id === st.viaM); return v.clases[v.por === 'transito' ? st.transito : st.control]; }
+    if (st.via === 'P') return AP.clasePeatonal(num(st.peatones), st.historica);
+    if (st.via === 'acera') return AP.claseAcera(st.claseMAcera, num(st.peatones));
+    if (st.via === 'C') return AP.claseConflictiva(st.claseMAcera);
+    return st.espacio;
+  };
+  const reqHTML = (c) => {
+    if (!c) return '<p class="placeholder">Completa los datos de la vía.</p>';
+    if (c.startsWith('M')) { const r = AP.LUMINANCIAS[c]; return `<table class="kv ap-req"><tr><td>Luminancia media mantenida</td><td>${fmt(r.Lmin, 2)} a ${fmt(r.Lmax, 2)} cd/m²</td></tr><tr><td>Uniformidad global U0</td><td>≥ ${fmt(r.U0, 2)}</td></tr><tr><td>Uniformidad longitudinal Ul (calzadas sin intersecciones)</td><td>≥ ${fmt(r.Ul, 2)}</td></tr><tr><td>Incremento de umbral TI</td><td>≤ ${r.TI} %</td></tr><tr><td>Razón de entorno SR (aceras no iluminadas)</td><td>≥ ${fmt(r.SR, 2)}</td></tr></table><small class="min">DS N°2/2014, tabla II. Calzada seca.</small>`; }
+    if (c.startsWith('P')) { const r = AP.ILUMINANCIAS_P[c]; return `<table class="kv ap-req"><tr><td>Iluminancia media</td><td>${fmt(r.Emed)} a ${fmt(r.Emax)} lux</td></tr><tr><td>Mínima puntual</td><td>${fmt(r.Emin)} lux</td></tr>${AP.VERTICAL_P[c] ? `<tr><td>Vertical mínima (1,5 m de altura, 0,5 m de la luminaria)</td><td>${fmt(AP.VERTICAL_P[c])} lux</td></tr><tr><td>Semicilíndrica mínima</td><td>${fmt(AP.SEMICILINDRICA_P[c])} lux</td></tr>` : ''}${['P1', 'P2', 'P3', 'P4'].includes(c) && st.via !== 'acera' ? '<tr><td>Vías vehiculares P1 a P4: en un punto a 1,5 m de altura entre dos luminarias</td><td>3 lux</td></tr>' : ''}</table><small class="min">DS N°2/2014 tabla IV y DS N°51/2015 tablas III a V.</small>`; }
+    if (c.startsWith('C')) return `<table class="kv ap-req"><tr><td>Iluminancia promedio mínima mantenida</td><td>${AP.CONFLICTIVAS[c]} lux</td></tr><tr><td>Uniformidad media Um</td><td>≥ 0,40</td></tr></table><small class="min">DS N°2/2014 tabla VI. Nunca menos que la iluminancia de las vías que llegan al área.</small>`;
+    const r = AP.ESPACIOS[c]; return `<table class="kv ap-req"><tr><td>Iluminancia media mantenida</td><td>${r.Emed} lux</td></tr><tr><td>Mínima</td><td>${r.Emin} lux</td></tr><tr><td>Vertical</td><td>≥ 1/3 de la media (${fmt(r.Emed / 3)} lux)</td></tr></table><small class="min">DS N°51/2015, artículos 21 y 22.</small>`;
+  };
+  const calcHTML = (c) => {
+    const r = AP.metodoFlujo(st);
+    if (!r) return '<p class="placeholder">Ingresa flujo, factor de utilización, ancho y vano.</p>';
+    const ev = AP.evaluarClase(c, r.Em, st.pavimento);
+    const obj = ev ? (ev.tipo === 'L' ? ev.Enecesaria : ev.objetivo) : null;
+    const vmax = obj ? AP.vanoMaximo(st, obj) : null;
+    return `<div class="big">${fmt(r.Em)} lux ${ev ? `<span class="${ev.cumple ? 'ap-ok' : 'ap-bad'}">${ev.cumple ? '✓' : '✗'}</span>` : ''}</div>
+      <table class="kv">
+        <tr><td>Iluminancia media mantenida (n · Φ · FU · FM / (A · S))</td><td>${fmt(r.Em)} lux</td></tr>
+        ${ev?.tipo === 'L' ? `<tr><td>Luminancia aproximada (E × Q0 = ${fmt(AP.PAVIMENTOS[st.pavimento].q0, 2)})</td><td>${fmt(ev.valor, 2)} cd/m² (pide ${fmt(ev.objetivo, 2)} a ${fmt(ev.max, 2)})</td></tr>` : ''}
+        ${ev && ev.tipo === 'E' ? `<tr><td>Exigencia de ${esc(c)}</td><td>${fmt(ev.objetivo)} lux${ev.max ? ` a ${fmt(ev.max)} lux` : ''}</td></tr>` : ''}
+        ${ev?.sobre ? '<tr><td colspan="2" class="ap-bad">Sobrepasa el máximo de la clase: baja el flujo, aumenta el vano o regula el flujo (la clase limita también el exceso).</td></tr>' : ''}
+        ${vmax ? `<tr><td>Vano máximo para cumplir</td><td>${fmt(vmax)} m</td></tr>` : ''}
+        ${r.AH ? `<tr><td>Relación A/H</td><td>${fmt(r.AH, 2)} → FU mínimo ${fmt(r.fuMin)} % <span class="${r.fuOk ? 'ap-ok' : 'ap-bad'}">${r.fuOk ? '✓' : '✗'}</span></td></tr>` : ''}
+        <tr><td>Factor de mantenimiento</td><td>${fmt(num(st.fm), 2)} <span class="${r.fmOk ? 'ap-ok' : 'ap-bad'}">${r.fmOk ? '✓' : '✗ debe ser 0,85 o más'}</span></td></tr>
+      </table>
+      <p class="note">El método del flujo da la iluminancia media para prediseñar. La memoria TE2 exige el cálculo punto por punto con software (Dialux, Relux u otro) y la matriz fotométrica certificada de la luminaria, con uniformidades, TI y SR.</p>`;
+  };
+  const checklist = (tipo) => AP.MEMORIA_TE2[tipo].map((t, i) => `<label class="chk"><input type="checkbox" data-chk="${tipo}${i}" ${st.checks[`${tipo}${i}`] ? 'checked' : ''}> ${esc(t)}</label>`).join('');
+
+  const render = () => {
+    const c = clase();
+    host.innerHTML = `<form class="calc" autocomplete="off" onsubmit="return false">
+      <p class="note">Alumbrado público según el DS N°2/2014 (vías de tránsito vehicular) y el DS N°51/2015 (tránsito peatonal). Se declara con el trámite TE2 y solo lo puede declarar un instalador clase A o B.</p>
+      <h3>1. Clase de alumbrado</h3>
+      ${seg('via', { P: 'Vía sin separación', M: 'Vía con separación', acera: 'Acera junto a vía M', C: 'Área conflictiva', esp: 'Plaza, pasarela…' })}
+      ${st.via === 'M' ? `${sel('viaM', 'Tipo de vía (DS 2, tabla I)', Object.fromEntries(AP.VIAS_M.map((v) => [v.id, v.texto])))}
+        ${AP.VIAS_M.find((v) => v.id === st.viaM).por === 'transito' ? sel('transito', 'Tránsito', AP.TRANSITO_M) : sel('control', 'Control de tránsito', AP.CONTROL)}` : ''}
+      ${st.via === 'P' || st.via === 'acera' ? `<div class="g2">${inp('peatones', 'Peatones por hora')}${st.via === 'acera' ? `<label><span>Clase de la vía vehicular</span><select data-k="claseMAcera">${['M1', 'M2', 'M3', 'M4', 'M5'].map((m) => `<option ${st.claseMAcera === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>` : ''}</div>` : ''}
+      ${st.via === 'P' ? `<label class="chk"><input type="checkbox" data-k="historica" ${st.historica ? 'checked' : ''}> Junto a inmuebles de una zona de conservación histórica (P5)</label>` : ''}
+      ${st.via === 'C' ? `<label class="field"><span>Clase M de la vía que llega al área</span><select data-k="claseMAcera">${['M1', 'M2', 'M3', 'M4', 'M5'].map((m) => `<option ${st.claseMAcera === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label><small class="min">Áreas conflictivas: cruces de flujos (rampas, rotondas), intersecciones con vías de menor estándar y vías de una pista. Van una clase sobre la vía que llega (M4 → C3).</small>` : ''}
+      ${st.via === 'esp' ? sel('espacio', 'Espacio', Object.fromEntries(Object.entries(AP.ESPACIOS).map(([k, v]) => [k, v.texto]))) : ''}
+      <div class="result"><div class="big">${c ? esc(c) : '—'}</div>${reqHTML(c)}</div>
+      <h3>2. Prediseño por el método del flujo</h3>
+      ${sel('disposicion', 'Disposición de los postes', AP.DISPOSICIONES)}
+      <div class="g2">${inp('flujo', 'Flujo de la luminaria (lm)')}${inp('fu', 'Factor de utilización (%)')}</div>
+      <div class="g2">${inp('ancho', 'Ancho de calzada A (m)')}${inp('vano', 'Vano entre postes S (m)')}</div>
+      <div class="g2">${inp('altura', 'Altura de montaje H (m)')}${inp('fm', 'Factor de mantenimiento')}</div>
+      ${c && c.startsWith('M') ? sel('pavimento', 'Pavimento (DS 2, tabla V)', Object.fromEntries(Object.entries(AP.PAVIMENTOS).map(([k, v]) => [k, v.texto]))) : ''}
+      <small class="min">En tresbolillo, S es la distancia entre luminarias consecutivas (alternadas). En pareado y axial se cuentan 2 luminarias por vano. El FU sale de la curva de utilización del fabricante.</small>
+      <div class="result">${calcHTML(c)}</div>
+      <h3>3. Lo que debe traer la memoria TE2</h3>
+      ${seg('memo', { vehicular: 'Vías vehiculares', peatonal: 'Peatonal y reunión' })}
+      <div class="recq">${checklist(st.memo || 'vehicular')}</div>
+      <p class="note">Adjunta al TE2 el anexo de luminarias y lámparas (marca, modelo y codificación) y verifica el certificado, sello o código QR SEC de cada una en sec.cl/sello-sec.</p>
+      <h3>Eficiencia, mantención y contaminación lumínica</h3>
+      <ul class="note">
+        <li>Encendido y apagado con fotocelda, reloj astronómico u otro sistema que evite horas de más (DS 2, art. 29).</li>
+        <li>Se puede bajar la clase en horas de poco tránsito, reduciendo el flujo hasta 50 %, siempre que se cumplan los demás parámetros de la clase menor (DS 2, arts. 27 y 28). En vías M no se puede instalar nada que baje la luminancia de su clase.</li>
+        <li>Programa de mantenimiento preventivo desde la puesta en servicio. Quien haga mantención avisa a la distribuidora con 5 días hábiles de anticipación (DS 51, arts. 32 y 33).</li>
+        <li>Contaminación lumínica: el DS N°43/2012 del MMA (solo Antofagasta, Atacama y Coquimbo) fue reemplazado por el DS N°1/2022 del MMA, que rige en todo el país. Entre otras cosas, en alumbrado exterior se usa en general luz cálida (2.700 K o menos) y hay exigencias mayores en las áreas de interés astronómico. Revisa esa norma al elegir luminarias.</li>
+      </ul>
+    </form>`;
+  };
+  const save = () => guardarEstado('alumbrado', st);
+  host.addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) { st[b.dataset.k] = b.dataset.v; save(); const y = window.scrollY; render(); window.scrollTo(0, y); } });
+  host.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.dataset.chk) { st.checks[t.dataset.chk] = t.checked; save(); return; }
+    if (t.dataset.k && (t.tagName === 'SELECT' || t.type === 'checkbox')) { st[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; save(); const y = window.scrollY; render(); window.scrollTo(0, y); }
+  });
+  host.addEventListener('input', (e) => {
+    const t = e.target; if (!t.dataset.k || t.tagName === 'SELECT' || t.type === 'checkbox') return;
+    st[t.dataset.k] = t.value; save();
+    const pos = t.selectionStart; const k = t.dataset.k; const y = window.scrollY;
+    render(); window.scrollTo(0, y);
+    const el = host.querySelector(`input[data-k="${k}"]`); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch { /* no aplica */ } }
+  });
+  render();
+}
+
+// ---------- ¿NCh 4/2003 o RIC? ----------
+export function vistaNormaAplica(app, setTitle) {
+  setTitle('¿NCh 4/2003 o RIC?');
+  const st = { obra: 'nueva', permiso: 'otorgado', fecha: '', caducado: false, etapas: false, inicioEtapa: 'si', mop: false, fechaMOP: '', ...(leerEstado().normaAplica || {}) };
+  const host = document.createElement('div');
+  app.replaceChildren(host);
+  const seg = (id, ops) => `<div class="seg">${Object.entries(ops).map(([v, t]) => `<button type="button" data-k="${id}" data-v="${v}" class="${st[id] === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
+  const render = () => {
+    const r = queNormaAplica({ ...st, hoy: hoy() });
+    const dias = Math.ceil((new Date(`${PLAZO_ETAPAS}T23:59:59`) - new Date()) / 86400000);
+    host.innerHTML = `<form class="calc" autocomplete="off" onsubmit="return false">
+      <p class="note">Los pliegos RIC del DS N°8 rigen desde el 12-07-2021. Esta guía resume cuándo un proyecto aún puede terminarse con la NCh Elec. 4/2003, según los oficios de la SEC.</p>
+      ${dias > 0 ? `<p class="warn">Proyectos por etapas: quedan ${dias} días para el ${PLAZO_ETAPAS.split('-').reverse().join('-')}. Las etapas sin inicio de obras a esa fecha pasan a los RIC (oficio 338253).</p>` : ''}
+      <label class="field"><span>¿Qué vas a declarar?</span></label>${seg('obra', { nueva: 'Obra nueva', modificacion: 'Modificación o ampliación' })}
+      ${st.obra === 'nueva' ? `<label class="field"><span>Permiso de edificación</span></label>${seg('permiso', { otorgado: 'Otorgado', solicitado: 'Solo solicitado', ninguno: 'No tiene' })}
+        ${st.permiso !== 'ninguno' ? `<label class="field"><span>Fecha en que se ${st.permiso === 'solicitado' ? 'ingresó la solicitud a la DOM' : 'otorgó el permiso'}</span><input type="date" data-k="fecha" value="${esc(st.fecha)}"></label>
+          <label class="chk"><input type="checkbox" data-k="caducado" ${st.caducado ? 'checked' : ''}> Las obras no se iniciaron en 3 años o estuvieron paralizadas 3 años (permiso caducado)</label>
+          <label class="chk"><input type="checkbox" data-k="etapas" ${st.etapas ? 'checked' : ''}> El permiso dice que es un proyecto por etapas</label>
+          ${st.etapas ? `<label class="field"><span>¿La etapa que declaras ya tiene inicio de obras (trazados y excavaciones)?</span></label>${seg('inicioEtapa', { si: 'Sí', no: 'Todavía no' })}` : ''}`
+        : `<label class="chk"><input type="checkbox" data-k="mop" ${st.mop ? 'checked' : ''}> Es una obra pública exenta de permiso (cárcel, aeropuerto, obra portuaria, APR, etc.)</label>
+          ${st.mop ? '<label class="field"><span>Fecha del decreto o certificado presupuestario, certificado de suficiencia o adjudicación</span><input type="date" data-k="fechaMOP" value="' + esc(st.fechaMOP) + '"></label>' : ''}`}` : ''}
+      <section class="result">${r ? `<div class="big">${r.norma === 'NCh4' ? 'NCh Elec. 4/2003' : 'Pliegos RIC (DS N°8)'}</div>
+        <p>${esc(r.motivo)}</p>
+        ${r.aviso ? `<p class="warn">${esc(r.aviso)}</p>` : ''}
+        ${r.docs.length ? `<h4>Adjunta al TE1</h4><ul>${r.docs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        <small class="min">📘 ${r.refs.map(esc).join(' · ')}</small>` : '<p class="placeholder">Ingresa la fecha.</p>'}</section>
+      <p class="disclaimer">Guía de apoyo basada en los oficios SEC 9677 y 89015 (2021), 100543 (2021), 120076 (2022), 291953 (2025) y 338253 (2026). Ante dudas de un caso puntual, consulta a la SEC.</p>
+    </form>`;
+  };
+  const save = () => guardarEstado('normaAplica', st);
+  const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+  host.addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) { st[b.dataset.k] = b.dataset.v; save(); rr(); } });
+  host.addEventListener('change', (e) => { const t = e.target; if (t.dataset.k) { st[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; save(); rr(); } });
+  render();
+}
+
+// ---------- Empalmes por distribuidora ----------
+export function vistaEmpalmes(app, setTitle) {
+  setTitle('Empalmes por distribuidora');
+  const host = document.createElement('div');
+  app.replaceChildren(host);
+  host.innerHTML = `<p class="intro">Según el RIC N°01, punto 5.1, el empalme se construye según las normas vigentes y, donde no existan, según el estándar constructivo de cada distribuidora, que debe ser de libre acceso en su sitio web y en sus oficinas. Elige tu distribuidora para abrir su estándar oficial (siempre la versión vigente).</p>
+    <form class="calc" onsubmit="return false"><label class="field"><span>Buscar distribuidora</span><input id="dq" type="search" placeholder="Ej: CGE, Enel, Frontel"></label></form>
+    <div class="dist-lista" id="dl"></div>
+    <p class="disclaimer">Enlaces tomados de la <a href="${PAGINA_EMPALMES_SEC}" data-ext>página de la SEC</a>. Si alguno no abre, revisa ahí el enlace actualizado.</p>`;
+  const lista = host.querySelector('#dl'); const q = host.querySelector('#dq');
+  const pintar = () => { const t = q.value.trim().toLowerCase(); lista.innerHTML = DISTRIBUIDORAS.filter((d) => !t || d.nombre.toLowerCase().includes(t)).map((d) => `<a href="${esc(d.url)}" data-ext><span><b>${esc(d.nombre)}</b><small>${d.pdf ? 'Estándar de empalmes BT y MT (PDF)' : 'Estándares constructivos de empalmes'}</small></span><span>›</span></a>`).join('') || '<p class="placeholder">No encontré esa distribuidora.</p>'; };
+  q.addEventListener('input', pintar);
+  enlacesExternos(host);
+  pintar();
+}
+
+// ---------- Catástrofe Ñuble y Biobío ----------
+const ALIMENTADORES_EMERG = [['Hasta 30 m', '—', 'Concéntrico 2×4 mm²'], ['Hasta 50 m', '1', 'Concéntrico 2×6 mm²'], ['Hasta 100 m', '2', 'Preensamblado Al 2×16 mm²'], ['Hasta 150 m', '3', 'Preensamblado Al 2×16 mm²'], ['Hasta 200 m', '4', 'Preensamblado Al 2×25 mm²']];
+export function vistaCatastrofe(app, setTitle) {
+  setTitle('Catástrofe Ñuble y Biobío');
+  app.innerHTML = `<p class="intro">Procedimiento de excepción de la SEC (REX N°37.325 del 20-01-2026) para energizar viviendas de emergencia y viviendas dañadas por los incendios en Ñuble y Biobío. Solo uso habitacional. <b>Rige hasta el 31-12-2026.</b></p>
+    <div class="actions"><a class="hero verif-hero" href="#/verificacion/nueva?tipo=emergF"><span class="ic">🏕️</span><span><b>Anexo F: pruebas mínimas</b><small>Checklist de vivienda de emergencia con PDF y coordenada UTM.</small></span></a>
+    <a class="hero verif-hero" href="#/verificacion/nueva?tipo=emergE"><span class="ic">🔥</span><span><b>Anexo E: certificado apta para energización</b><small>Para viviendas existentes con daños menores, con PDF para firmar.</small></span></a></div>
+    <details open><summary><b>Caso 1 · Daños mayores: empalme provisional y faena</b></summary><ul class="note">
+      <li>La distribuidora habilita un empalme provisional con una instalación de emergencia para faena, con el Anexo B firmado por el propietario.</li>
+      <li>Un instalador autorizado la declara como TE1 "Proceso Catástrofe" (Anexo C), con plano o croquis de ubicación y de la instalación.</li>
+      <li>Suministro provisional por 18 meses como máximo, renovable una vez por igual plazo (pedido por un instalador en el e-Declarador). Pasa a definitivo con el TE1 de la instalación definitiva (DS 8, art. 16).</li></ul></details>
+    <details><summary><b>Caso 2 · Daños mayores: vivienda de emergencia</b></summary><ul class="note">
+      <li>La constructora o el instalador ejecuta según el estándar base (Anexo A, I).</li>
+      <li>El instalador hace las pruebas del Anexo F. Si cumple, declara el TE1 "Proceso Catástrofe" dentro de <b>5 días hábiles</b> desde las pruebas y la conexión, y avisa a la distribuidora.</li>
+      <li>Si no cumple o hay riesgo, deja la vivienda desconectada e informa a SENAPRED.</li></ul></details>
+    <details><summary><b>Caso 3 · Daños menores</b></summary><ul class="note">
+      <li>Diagnóstico y reparación hechos o supervisados por un instalador autorizado.</li>
+      <li>El instalador emite el certificado del Anexo E. La distribuidora tiene <b>10 días hábiles</b> desde que lo recibe para dejar el empalme definitivo.</li></ul></details>
+    <details><summary><b>Estándar de la vivienda de emergencia (Anexo A, I)</b></summary><ul class="note">
+      <li>4 centros de iluminación mínimo (2 interiores, baño y exterior), interruptores propios, circuito exclusivo de 10 A y tierra en todos los centros. Baño IPX4, exterior IPX5; nada en el volumen 2 (0,6 m de la ducha).</li>
+      <li>4 enchufes dobles o triples mínimo (3 en la vivienda, 1 en el baño) en circuito exclusivo de 10 A, o 16 A con módulos 10/16 A.</li>
+      <li>Moldura o tubo de 16 mm mínimo; prohibido tubo no metálico al sol salvo que esté aprobado y marcado para eso.</li>
+      <li>Unipolares con colores RIC: 1,5 mm² en iluminación y 2,5 mm² en enchufes (THHN, H07V-U, H07Z1-U o RV-K).</li>
+      <li>TDA de 8 puestos: general 20 A curva C, diferencial 2×25 A 30 mA, iluminación 10 A (B o C), enchufes 10 o 16 A (C), barras de distribución y de tierra. Se permite rotular con lápiz permanente.</li>
+      <li>Barra copperweld 5/8" × 1 m con tierra de protección y de servicio de 4 mm², neutralización (TN-S) antes del diferencial, camarilla accesible y chicote para medir.</li>
+      <li>Caja de conexión exterior IP54 de 100 × 100 mm o más, bajo el alero y fuera del alcance de niños; conductor RV-K de 4 mm² (F, N y T) desde el TDA con 20 cm dentro de la caja.</li></ul></details>
+    <details><summary><b>Empalme provisional e instalación de faena (Anexo A, II)</b></summary><ul class="note">
+      <li>Empalme A-6 con automático de 25 A curva C o D, en estándar definitivo pero conectado como provisional, a no más de 15 m del acceso.</li>
+      <li>Poste de 5 m: madera de 6" o fierro de 3" (redondo o cuadrado, 3 mm de espesor, tapa soldada y pintura anticorrosiva), enterrado 1 m con hormigón. Caja metálica aterrizada.</li>
+      <li>Faena en el mismo poste: tablero intemperie y 2 enchufes dobles. Opción a: general 16 A C + diferencial 2×25 A 30 mA y enchufes 10/16 A. Opción b: un 10 A C por enchufe + diferencial general 2×25 A 30 mA. Conexiones de 2,5 mm² mínimo.</li>
+      <li>Misma puesta a tierra que la vivienda de emergencia (barra 5/8" × 1 m, 4 mm², TN-S).</li></ul></details>
+    <details><summary><b>Alimentadores aéreos (Anexo A, III)</b></summary>
+      <table class="grid"><tr><th>Largo</th><th>Postes</th><th>Conductor</th></tr>${ALIMENTADORES_EMERG.map((r) => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>
+      <ul class="note"><li>Postes de paso de madera de 6" o metálicos de 3" × 3 mm, enterrados 1 m con hormigón, altura libre de 5 m.</li>
+      <li>Conductor a 4 m del suelo como mínimo (4,5 m con tránsito de camiones; 3 m junto a un muro sin ventanas). Llegada a la fachada a 3 m o con mástil.</li>
+      <li>Sobre 200 m: un poste cada 50 m o fracción y sección por caída de tensión. Hasta 4 alimentadores por poste dentro de una misma propiedad.</li></ul></details>
+    <details><summary><b>TE1 "Proceso Catástrofe" (Anexo C)</b></summary><ul class="note">
+      <li>En "Información adicional emergencia" marca "Sí" en procedimiento especial, indica si te contrató la distribuidora o un particular y qué distribuidora energiza.</li>
+      <li>"Conectado a": Vivienda provisoria de emergencia o Instalación de emergencia para faena. Cada vivienda cuenta como una instalación.</li>
+      <li>Potencias de climatización, computación, subestación, generación y respaldo van en 0.</li>
+      <li>Adjunta solo el plano o croquis (con coordenadas si es rural y sin número) y el Anexo F. No se exige el valor de la puesta a tierra ni los datos del instrumento.</li></ul></details>
+    <p class="disclaimer">Resumen del procedimiento publicado por la SEC. Revisa siempre el documento oficial vigente.</p>`;
+}

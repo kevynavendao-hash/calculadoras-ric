@@ -418,7 +418,7 @@ export function exigenciasFV({ P, Pac, Ldc = 0, Lac = 0, nInv = 1 }) {
 export function documentosTE4(P) {
   const d = [
     { doc: 'Planos en DWG o PDF, con diagrama unilineal y cuadro de datos del sistema', ref: 'b' },
-    { doc: 'Informe de imágenes de la instalación terminada', ref: 'c' },
+    { doc: 'Informe Visual de Instalación y Verificación (IVIV): fotos georreferenciadas de la instalación terminada', ref: 'c' },
     { doc: 'Informe de operación de la unidad generadora y declaración del propietario, firmado por el instalador y el propietario', ref: 'd' },
   ];
   if (P >= 10) d.push({ doc: 'Memoria explicativa en PDF (desde 10 kW)', ref: 'e' });

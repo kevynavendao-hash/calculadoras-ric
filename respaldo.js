@@ -7,6 +7,7 @@ export const CLAVES = {
   'ric-cotiz-v1': 'Cotizaciones, clientes, mis datos, lista de precios y tarifas',
   'ric-cobros-v1': 'Cobros por obra: facturas, boletas y pagos',
   'ric-verif-v1': 'Informes de verificación inicial y de puesta a tierra, con sus fotos',
+  'ric-iviv-v1': 'Informes visuales IVIV del TE4, con sus fotos y coordenadas',
   'ric-partidas-v1': 'Cotizador por partidas: tus precios y los últimos datos ingresados',
 };
 export const FORMATO = 'calculadoras-ric-respaldo';
@@ -47,6 +48,7 @@ export function resumenRespaldo(r) {
     historial: s.historial?.length || 0,
     obras: r.datos['ric-cobros-v1']?.obras?.length || 0,
     informes: r.datos['ric-verif-v1']?.informes?.length || 0,
+    iviv: r.datos['ric-iviv-v1']?.informes?.length || 0,
     perfil: !!(c.perfil?.nombre || c.perfil?.empresa),
     instalacion: !!s.instalacion, fv: !!s.fv, memoria: !!s.memoria,
   };
@@ -56,6 +58,7 @@ export function textoResumen(x) {
   const partes = [p(x.cotizaciones, 'cotización', 'cotizaciones'), p(x.clientes, 'cliente', 'clientes'), p(x.precios, 'material', 'materiales'), p(x.historial, 'cálculo guardado', 'cálculos guardados')];
   if (x.obras) partes.push(p(x.obras, 'obra con cobros', 'obras con cobros'));
   if (x.informes) partes.push(p(x.informes, 'informe de verificación', 'informes de verificación'));
+  if (x.iviv) partes.push(p(x.iviv, 'informe IVIV', 'informes IVIV'));
   if (x.perfil) partes.push('tus datos de instalador');
   const proy = [x.instalacion && 'Nueva instalación', x.fv && 'fotovoltaica', x.memoria && 'memoria de cálculo'].filter(Boolean);
   if (proy.length) partes.push(`proyectos abiertos (${proy.join(', ')})`);

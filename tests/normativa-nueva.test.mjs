@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import fs from 'node:fs';
+import * as IV from '../iviv.js';
+import * as AP from '../alumbrado.js';
+import { queNormaAplica, DISTRIBUIDORAS } from '../norma.js';
+import * as V from '../verificacion.js';
+import { construir, unir, buscar } from '../buscador.js';
+
+// JPEG mínimo con EXIF y GPS 33°27'0" S, 70°39'36" W
+function jpegConGPS() {
+  const le = true; const b = new ArrayBuffer(200); const dv = new DataView(b);
+  dv.setUint16(0, 0xFFD8); dv.setUint16(2, 0xFFE1); dv.setUint16(4, 190); dv.setUint32(6, 0x45786966); dv.setUint16(10, 0);
+  const t = 12; dv.setUint16(t, 0x4949); dv.setUint16(t + 2, 42, le); dv.setUint32(t + 4, 8, le);
+  // IFD0: 1 entrada -> GPS IFD en 26
+  dv.setUint16(t + 8, 1, le); dv.setUint16(t + 10, 0x8825, le); dv.setUint16(t + 12, 4, le); dv.setUint32(t + 14, 1, le); dv.setUint32(t + 18, 26, le); dv.setUint32(t + 22, 0, le);
+  const g = t + 26; dv.setUint16(g, 4, le);
+  const ent = (i, tag, tipo, n, val) => { const e = g + 2 + i * 12; dv.setUint16(e, tag, le); dv.setUint16(e + 2, tipo, le); dv.setUint32(e + 4, n, le); dv.setUint32(e + 8, val, le); };
+  ent(0, 1, 2, 2, 'S'.charCodeAt(0)); ent(1, 2, 5, 3, 80); ent(2, 3, 2, 2, 'W'.charCodeAt(0)); ent(3, 4, 5, 3, 104);
+  const rac = (off, xs) => xs.forEach(([n, d], i) => { dv.setUint32(t + off + i * 8, n, le); dv.setUint32(t + off + i * 8 + 4, d, le); });
+  rac(80, [[33, 1], [27, 1], [0, 1]]); rac(104, [[70, 1], [39, 1], [36, 1]]);
+  return b;
+}
+
+test('IVIV: lee el GPS del EXIF de la foto', () => {
+  const r = IV.leerExifGPS(jpegConGPS());
+  assert.ok(Math.abs(r.lat + 33.45) < 1e-9);
+  assert.ok(Math.abs(r.lon + 70.66) < 1e-9);
+  assert.equal(IV.leerExifGPS(new ArrayBuffer(10)), null);
+});
+test('IVIV: secciones según condiciones y avance', () => {
+  const inf = IV.nuevoIVIV({ hoy: '2026-12-05' });
+  const ids = IV.seccionesVisibles(inf).map((s) => s.id);
+  assert.deepEqual(ids, ['I', 'II', 'III', 'IV', 'VI']);
+  inf.cond.bess = true; inf.cond.regularizacion = true;
+  assert.ok(IV.seccionesVisibles(inf).some((s) => s.id === 'VII'));
+  assert.deepEqual(IV.seccionesVisibles(inf).find((s) => s.id === 'X').items.map((i) => i.id), ['X-c1']);
+  inf.items['I-a1'] = { fotos: [{ src: 'x', lat: -33.45, lon: -70.66 }] };
+  inf.items['I-a2'] = { fotos: [{ src: 'x' }] };
+  inf.items['II-a4'] = { na: true };
+  const a = IV.avanceIVIV(inf);
+  assert.equal(a.listos, 3); assert.equal(a.sinGPS, 1); assert.equal(a.fotos, 2);
+});
+test('IVIV: fotos lejanas y distancia', () => {
+  assert.ok(Math.abs(IV.distanciaM({ lat: -33, lon: -70 }, { lat: -33.001, lon: -70 }) - 111.2) < 1);
+  const inf = IV.nuevoIVIV();
+  inf.items.a = { fotos: [{ lat: -33.45, lon: -70.66 }, { lat: -33.4501, lon: -70.6601 }] };
+  inf.items.b = { fotos: [{ lat: -33.5, lon: -70.66 }] };
+  assert.equal(IV.fotosLejanas(inf).length, 1);
+  assert.equal(IV.leerCoord('-33,4567', 90), -33.4567); assert.equal(IV.leerCoord('200', 180), null);
+});
+test('Alumbrado: clases y niveles DS 2 y DS 51', () => {
+  assert.equal(AP.clasePeatonal(500), 'P1'); assert.equal(AP.clasePeatonal(300), 'P2'); assert.equal(AP.clasePeatonal(121), 'P3');
+  assert.equal(AP.clasePeatonal(60), 'P4'); assert.equal(AP.clasePeatonal(30, true), 'P5'); assert.equal(AP.clasePeatonal(30), 'P6');
+  assert.equal(AP.claseAcera('M1', 500), 'P1'); assert.equal(AP.claseAcera('M3', 200), 'P4'); assert.equal(AP.claseAcera('M5', 50), 'P6');
+  assert.equal(AP.claseConflictiva('M4'), 'C3'); assert.equal(AP.claseConflictiva('M1'), 'C0');
+  assert.equal(AP.fuMinimo(1.25), 41.5); assert.equal(AP.fuMinimo(3), 50);
+});
+test('Alumbrado: método del flujo', () => {
+  const r = AP.metodoFlujo({ flujo: 12000, fu: 40, fm: 0.85, ancho: 7, vano: 30, altura: 8, disposicion: 'unilateral' });
+  assert.ok(Math.abs(r.Em - 19.43) < 0.01);
+  assert.equal(r.fuOk, true);
+  const ev = AP.evaluarClase('P2', r.Em); assert.equal(ev.cumple, false); assert.equal(ev.sobre, true);
+  const evm = AP.evaluarClase('M4', r.Em, 'R3'); assert.ok(Math.abs(evm.valor - 1.36) < 0.01); assert.equal(evm.cumple, false);
+  assert.ok(Math.abs(AP.vanoMaximo({ flujo: 12000, fu: 40, fm: 0.85, ancho: 7 }, 10) - 58.29) < 0.01);
+});
+test('¿NCh 4 o RIC?', () => {
+  assert.equal(queNormaAplica({ obra: 'modificacion' }).norma, 'RIC');
+  assert.equal(queNormaAplica({ obra: 'nueva', permiso: 'otorgado', fecha: '2021-05-01' }).norma, 'NCh4');
+  assert.equal(queNormaAplica({ obra: 'nueva', permiso: 'solicitado', fecha: '2021-07-20' }).norma, 'RIC');
+  assert.equal(queNormaAplica({ obra: 'nueva', permiso: 'otorgado', fecha: '2019-01-01', caducado: true }).norma, 'RIC');
+  assert.equal(queNormaAplica({ obra: 'nueva', permiso: 'otorgado', fecha: '2020-01-01', etapas: true, inicioEtapa: 'no', hoy: '2027-01-02' }).norma, 'RIC');
+  const e = queNormaAplica({ obra: 'nueva', permiso: 'otorgado', fecha: '2020-01-01', etapas: true, inicioEtapa: 'no', hoy: '2026-12-05' });
+  assert.equal(e.norma, 'NCh4'); assert.ok(e.aviso); assert.equal(e.docs.length, 4);
+  assert.equal(queNormaAplica({ obra: 'nueva', permiso: 'ninguno', mop: true, fechaMOP: '2021-03-01' }).norma, 'NCh4');
+  assert.equal(queNormaAplica({ obra: 'nueva', permiso: 'ninguno' }).norma, 'RIC');
+  assert.equal(DISTRIBUIDORAS.length, 20);
+  assert.ok(DISTRIBUIDORAS.every((d) => d.url.startsWith('https://')));
+});
+test('Catástrofe: Anexo F y UTM', () => {
+  const inf = V.nuevoInforme('emergF', { hoy: '2026-12-05' });
+  assert.equal(V.avance(inf).total, 18);
+  for (const s of inf.secciones) for (const i of s.items) i.estado = 'ok';
+  assert.match(V.conclusionSugerida(inf), /5 días hábiles/);
+  inf.secciones[0].items[0].estado = 'no';
+  assert.match(V.conclusionSugerida(inf), /SENAPRED/);
+  const u = V.aUTM(-36.6066, -72.1034);
+  assert.equal(u.zona, 18); assert.equal(u.hemisferio, 'S');
+  assert.ok(Math.abs(u.este - 759082) < 5 && Math.abs(u.norte - 5944860) < 5);
+});
+test('Buscador: incluye las consultas respondidas por la SEC', () => {
+  const ric = JSON.parse(fs.readFileSync(new URL('../ric-index.json', import.meta.url)));
+  const faq = JSON.parse(fs.readFileSync(new URL('../faq-sec.json', import.meta.url)));
+  assert.ok(faq.chunks.length >= 50);
+  const idx = construir(unir(ric, faq));
+  const r = buscar(idx, 'circuitos mixtos domiciliarias', 5);
+  assert.ok(r.some((x) => x.pliego === 'Consulta SEC'));
+  assert.ok(buscar(idx, 'filtro magnetico electrodo', 3).some((x) => x.pliego === 'Oficio SEC'));
+});
