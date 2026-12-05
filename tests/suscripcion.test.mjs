@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { decidirAcceso, resumenPlanes, estadoCierre, DIA, GRACIA_SIN_RED, CIERRE_PRUEBA, URL_PLAY } from '../suscripcion-core.js';
 
@@ -74,10 +76,11 @@ test('cierre de la APK de prueba: aviso antes, bloqueo desde el 17-12-2026 en Ch
 
 test('www.mjs arma las tres versiones: GitHub (código + cierre), prueba (cierre) y Play (suscripción)', () => {
   const www = new URL('../tools/www.mjs', import.meta.url).pathname;
-  const leer = (f) => fs.readFileSync(new URL(`../www/${f}`, import.meta.url), 'utf8');
-  const existe = (f) => fs.existsSync(new URL(`../www/${f}`, import.meta.url));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'www-play-'));
+  const leer = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
+  const existe = (f) => fs.existsSync(path.join(dir, f));
   const { PRUEBA, PLAY, ...base } = process.env;
-  const armar = (extra) => execFileSync(process.execPath, [www], { env: { ...base, ...extra }, stdio: 'ignore' });
+  const armar = (extra) => execFileSync(process.execPath, [www], { env: { ...base, WWW_DESTINO: dir, ...extra }, stdio: 'ignore' });
 
   armar({ PLAY: '1' });
   assert.match(leer('index.html'), /suscripcion\.js/);
@@ -95,4 +98,5 @@ test('www.mjs arma las tres versiones: GitHub (código + cierre), prueba (cierre
   assert.match(idx, /acceso\.js[\s\S]*cierre\.js[\s\S]*app\.js/);
   assert.equal(existe('suscripcion.js'), false);
   assert.throws(() => armar({ PLAY: '1', PRUEBA: '1' }));
+  fs.rmSync(dir, { recursive: true, force: true });
 });

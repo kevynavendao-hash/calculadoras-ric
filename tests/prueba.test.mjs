@@ -110,11 +110,15 @@ test('la clave privada nunca está en el repositorio', () => {
 
 test('la versión de prueba no avisa actualizaciones; la normal sí', async () => {
   const { execFileSync } = await import('node:child_process');
-  const leer = () => fs.readFileSync(new URL('../www/nativo.js', import.meta.url), 'utf8');
+  const { default: os } = await import('node:os');
+  const { default: path } = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'www-prueba-'));
+  const leer = () => fs.readFileSync(path.join(dir, 'nativo.js'), 'utf8');
   const www = new URL('../tools/www.mjs', import.meta.url).pathname;
-  execFileSync(process.execPath, [www], { env: { ...process.env, PRUEBA: '1' }, stdio: 'ignore' });
+  execFileSync(process.execPath, [www], { env: { ...process.env, PRUEBA: '1', WWW_DESTINO: dir }, stdio: 'ignore' });
   assert.match(leer(), /versionNueva\(\) \{\n  return null;/);
   const { PRUEBA, ...sinPrueba } = process.env;
-  execFileSync(process.execPath, [www], { env: sinPrueba, stdio: 'ignore' });
+  execFileSync(process.execPath, [www], { env: { ...sinPrueba, WWW_DESTINO: dir }, stdio: 'ignore' });
   assert.doesNotMatch(leer(), /versionNueva\(\) \{\n  return null;/);
+  fs.rmSync(dir, { recursive: true, force: true });
 });
