@@ -1399,7 +1399,7 @@ const GRUPOS_HOME = [
   { id: 'ref', titulo: '📖 Referencias rápidas' },
 ];
 const TRAMITES = [
-  { id: 'declarar', icon: '🗂️', titulo: 'Preparar TE1, TE2 o TE3', sub: 'Preguntas y adjuntos del e-Declarador' },
+  { id: 'declarar', icon: '🗂️', titulo: 'Preparar TE1 a TE4', sub: 'Preguntas, adjuntos y checklist SEC' },
   { id: 'iviv', icon: '📸', titulo: 'Informe visual IVIV', sub: 'Fotos con GPS para el TE4 · RGR N°01' },
   { id: 'alumbrado', icon: '🛣️', titulo: 'Alumbrado público', sub: 'Clases, lux y memoria TE2 · DS 2 y 51' },
   { id: 'norma-aplica', icon: '⚖️', titulo: '¿NCh 4/2003 o RIC?', sub: 'Según el permiso de edificación' },

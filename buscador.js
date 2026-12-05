@@ -24,10 +24,12 @@ export function unir(data, extra) {
   if (!extra?.chunks?.length) return data;
   return { titulos: { ...data.titulos, ...extra.titulos }, chunks: [...data.chunks, ...extra.chunks] };
 }
-export async function cargarIndice(url = './ric-index.json', urlFaq = './faq-sec.json') {
+// y con normas-extra.json (pliegos RPTD del DS 109, norma técnica net billing y guía de buenas prácticas FV)
+export async function cargarIndice(url = './ric-index.json', urlFaq = './faq-sec.json', urlExtra = './normas-extra.json') {
   if (INDEX) return INDEX;
-  const [data, faq] = await Promise.all([fetch(url).then((r) => r.json()), fetch(urlFaq).then((r) => r.json()).catch(() => null)]);
-  return (INDEX = construir(unir(data, faq)));
+  const opcional = (u) => (u ? fetch(u).then((r) => r.json()).catch(() => null) : null);
+  const [data, faq, extra] = await Promise.all([fetch(url).then((r) => r.json()), opcional(urlFaq), opcional(urlExtra)]);
+  return (INDEX = construir(unir(unir(data, faq), extra)));
 }
 export function construir(data) {
   const docs = data.chunks.map((c) => {
@@ -70,7 +72,7 @@ export function buscar(idx, pregunta, k = 8, soloPliego = null) {
     s *= 1 + 0.35 * hits; // premia cubrir más palabras de la pregunta
     if (/\d+[,.]\d+\s?m\b|\d+\s?(mm|cm|m)\b/.test(d.x) && /(altura|piso|cielo|distancia|metros|profundidad|cuant)/.test(norm(pregunta))) s *= 1.25;
     if (pliego && d.p === pliego) s *= 1.6;
-    else if (!pliego && /RIC N°(1[2-6]|09)|RGR N°0[3-6]/.test(d.p)) s *= 0.8; // pliegos especializados pesan menos si no se piden
+    else if (!pliego && /RIC N°(1[2-6]|09)|RGR N°0[3-6]|RPTD/.test(d.p)) s *= 0.8; // pliegos especializados pesan menos si no se piden
     res.push({ d, s });
   }
   res.sort((a, b2) => b2.s - a.s);
@@ -119,7 +121,7 @@ export function vistaBuscador(app, setTitle, { q: q0 = '', pliego = null } = {})
       <label class="field"><span>Escribe tu pregunta</span><input id="q" type="search" enterkeyhint="search" placeholder="Ej: a qué altura del piso va la canalización"></label>
       ${pliego ? '' : `<div class="sug">${SUGERENCIAS.map((s) => `<button type="button" class="chip">${s}</button>`).join('')}</div>`}
     </form>
-    <section id="qres"><p class="note">Busca en el texto de los 19 pliegos RIC, las 6 instrucciones técnicas RGR de generación distribuida y 53 consultas respondidas por la SEC. Muestra los puntos que responden tu pregunta, con su número para que lo cites. Funciona sin internet.</p></section>`;
+    <section id="qres"><p class="note">Busca en el texto de los 19 pliegos RIC, las 6 instrucciones técnicas RGR de generación distribuida, los pliegos RPTD 01 al 16 (líneas, postes y distribución), la norma técnica net billing, la guía de buenas prácticas FV y 53 consultas respondidas por la SEC. Muestra los puntos que responden tu pregunta, con su número para que lo cites. Funciona sin internet.</p></section>`;
   const input = app.querySelector('#q');
   const out = app.querySelector('#qres');
   input.value = q0;
@@ -132,7 +134,7 @@ export function vistaBuscador(app, setTitle, { q: q0 = '', pliego = null } = {})
     const r = buscar(idx, q, pliego ? 15 : 8, pliego);
     if (!r.length) { out.innerHTML = `<p class="placeholder">No encontré puntos que coincidan${pliego ? ` en ${pliego}` : ''}. Prueba con otras palabras, por ejemplo "altura", "ducto", "diferencial".</p>`; return; }
     out.innerHTML = r.map((x, i) => `<article class="result hit">
-        <div class="hit-h"><b>${x.pliego === 'Consulta SEC' ? `💬 Respuesta oficial SEC N°${x.punto}` : x.pliego === 'Oficio SEC' ? `📄 ${x.punto}` : `${x.pliego}${x.punto ? `, punto ${x.punto}` : ''}`}</b><small>${x.titulo || ''}</small></div>
+        <div class="hit-h"><b>${x.pliego === 'Consulta SEC' ? `💬 Respuesta oficial SEC N°${x.punto}` : x.pliego === 'Oficio SEC' ? `📄 ${x.punto}` : `${x.pliego}${x.punto ? (/^\d/.test(x.punto) ? `, punto ${x.punto}` : ` · ${x.punto}`) : ''}`}</b><small>${x.titulo || ''}</small></div>
         <p class="hit-t" data-i="${i}">${resaltar(x.texto, x.terms)}</p>
         ${x.texto.length > 420 ? `<button type="button" class="more" data-i="${i}">Ver punto completo</button>` : ''}
       </article>`).join('') + '<p class="disclaimer">Texto extraído de los pliegos. Verifica siempre en el documento oficial vigente de la SEC.</p>';

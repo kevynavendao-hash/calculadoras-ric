@@ -154,3 +154,38 @@ test('Declarar: enlaces oficiales y checklist habitacional SEC', async () => {
   for (const k of ['TE1', 'TE1N4', 'TE2', 'TE3']) assert.ok(D.CHECKLISTS_SEC[k].every(([, u]) => u.startsWith('https://www.sec.cl/')));
   assert.match(D.INGRESO_EDECLARADOR, /^https:\/\/wlhttp\.sec\.cl\/edeclarador\//);
 });
+
+test('TE4: plan de declaración y checklists SEC', async () => {
+  const D = await import('../declarar.js');
+  const C = await import('../check-te4.js');
+  assert.deepEqual(Object.keys(C.CHECKS_TE4), ['fv', 'micro', 'cogen', 'gral']);
+  assert.equal(C.totalItemsTE4('fv'), 78);
+  for (const k of Object.keys(C.CHECKS_TE4)) {
+    const ids = C.CHECKS_TE4[k].secciones.flatMap(([, it]) => it.map(([id]) => id));
+    assert.equal(new Set(ids).size, ids.length, k);
+  }
+  let r = D.planDeclaracion({ tramite: 'TE4', potencia: '5', gda: true });
+  assert.ok(!r.adjuntos.some((a) => a.obligatorio && /Memoria explicativa/.test(a.nombre)));
+  assert.ok(!r.adjuntos.find((a) => /Formularios SCR/.test(a.nombre)).obligatorio);
+  r = D.planDeclaracion({ tramite: 'TE4', potencia: '5', gda: false, bess: true, kwh: '25', quimica: 'litio' });
+  assert.ok(r.adjuntos.find((a) => /Formularios SCR/.test(a.nombre)).obligatorio);
+  assert.ok(r.adjuntos.some((a) => a.nombre === 'Memoria explicativa' && a.obligatorio));
+  assert.ok(r.adjuntos.some((a) => /ventilación/.test(a.nombre)));
+  assert.ok(!D.planDeclaracion({ tramite: 'TE4', potencia: '5', bess: true, kwh: '25', quimica: 'plomo' }).adjuntos.some((a) => /ventilación/.test(a.nombre)));
+  r = D.planDeclaracion({ tramite: 'TE4', potencia: '50', empalmeMT: true, clase: 'B' });
+  assert.ok(r.adjuntos.some((a) => /RI en MT/.test(a.nombre)));
+  assert.ok(r.avisos.some((a) => a.tipo === 'error' && /clase A/.test(a.texto)));
+  assert.equal(D.AJUSTES_RI_MT.length, 8);
+});
+
+test('Buscador: pliegos RPTD, norma net billing y guía FV', () => {
+  const lee = (f) => JSON.parse(fs.readFileSync(new URL(`../${f}`, import.meta.url)));
+  const extra = lee('normas-extra.json');
+  for (let i = 1; i <= 16; i++) assert.ok(extra.titulos[`RPTD N°${String(i).padStart(2, '0')}`], `RPTD ${i}`);
+  const idx = construir(unir(unir(lee('ric-index.json'), lee('faq-sec.json')), extra));
+  assert.ok(buscar(idx, 'apoyo en postes de la distribuidora por terceros').slice(0, 5).some((x) => x.pliego === 'RPTD N°14'));
+  assert.ok(buscar(idx, 'inyección de excedentes permitida IEP').slice(0, 5).some((x) => x.pliego === 'NT Net Billing'));
+  assert.ok(buscar(idx, 'conectores MC4 cerrados mismo tipo').slice(0, 5).some((x) => x.pliego === 'Guía FV SEC'));
+  // Las preguntas de instalaciones interiores siguen respondiendo con los RIC
+  assert.match(buscar(idx, 'cuántos circuitos puede tener un diferencial')[0].pliego, /RIC/);
+});

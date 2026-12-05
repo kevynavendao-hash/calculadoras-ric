@@ -3,7 +3,8 @@
 import * as AP from './alumbrado.js';
 import { queNormaAplica, DISTRIBUIDORAS, PAGINA_EMPALMES_SEC, PLAZO_ETAPAS } from './norma.js';
 import { abrirExterno } from './nativo.js';
-import { planDeclaracion, DESTINOS, GIROS, TRAMITES_TE, PAGINA_EDECLARADOR, INGRESO_EDECLARADOR, CORREO_TE1, DOCS_EDECLARADOR, CHECKLISTS_SEC, CHECK_HABITACIONAL, totalItemsHabitacional } from './declarar.js';
+import { planDeclaracion, DESTINOS, GIROS, TRAMITES_TE, PAGINA_EDECLARADOR, INGRESO_EDECLARADOR, CORREO_TE1, DOCS_EDECLARADOR, CHECKLISTS_SEC, CHECK_HABITACIONAL, totalItemsHabitacional, AJUSTES_RI_MT, RECONEXION_RI } from './declarar.js';
+import { CHECKS_TE4, totalItemsTE4 } from './check-te4.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const fmt = (x, d = 1) => (Number.isFinite(x) ? x.toLocaleString('es-CL', { maximumFractionDigits: d }) : '—');
@@ -208,11 +209,11 @@ export function vistaCatastrofe(app, setTitle) {
 }
 
 // ---------- Preparar TE1, TE2 o TE3 en e-Declarador ----------
-const LINK_ADJ = { 'Memoria explicativa': '#/memoria', 'Informe de verificación inicial': '#/verificacion/nueva?tipo=inicial', 'Informe de puesta a tierra': '#/verificacion/nueva?tipo=spt' };
+const LINK_ADJ = { 'Planos en DWG o PDF, con diagrama unilineal y cuadro de datos del sistema': '#/instalacion-fv', 'Informe Visual de Instalación y Verificación (IVIV): fotos georreferenciadas de la instalación terminada': '#/iviv/nuevo', 'Memoria explicativa en PDF (desde 10 kW)': '#/memoria', 'Memoria explicativa': '#/memoria', 'Informe de verificación inicial': '#/verificacion/nueva?tipo=inicial', 'Informe de puesta a tierra': '#/verificacion/nueva?tipo=spt' };
 export function vistaDeclarar(app, setTitle) {
   setTitle('Preparar declaración SEC');
-  const st = { tramite: 'TE1', potencia: '', destino: '', giro: '', edificio: false, reunion: false, explosivos: false, empalmeMT: false, nch4: false, fechaDoc: '', viviendaSocial: false, profesional: false, generacion: false, apoyo: false, solar: false, clase: '', chk: {}, ...(leerEstado().declarar || {}) };
-  st.chk = st.chk || {};
+  const st = { tramite: 'TE1', potencia: '', destino: '', giro: '', edificio: false, reunion: false, explosivos: false, empalmeMT: false, nch4: false, fechaDoc: '', viviendaSocial: false, profesional: false, generacion: false, apoyo: false, solar: false, clase: '', chk: {}, gda: true, potInversa: false, bess: false, kwh: '', quimica: 'litio', te4tipo: 'fv', chk4: {}, ...(leerEstado().declarar || {}) };
+  st.chk = st.chk || {}; st.chk4 = st.chk4 || {};
   const host = document.createElement('div');
   app.replaceChildren(host);
   const seg = (id, ops) => `<div class="seg">${Object.entries(ops).map(([v, t]) => `<button type="button" data-k="${id}" data-v="${v}" class="${st[id] === v ? 'on' : ''}">${t}</button>`).join('')}</div>`;
@@ -223,16 +224,19 @@ export function vistaDeclarar(app, setTitle) {
     const t = st.tramite;
     host.innerHTML = `<form class="calc" autocomplete="off" onsubmit="return false">
       <p class="note">Revisa qué te va a preguntar el e-Declarador y qué archivos debes tener listos antes de empezar, según los instructivos SEC para declarar con los pliegos RIC (DS N°8).</p>
-      <label class="field"><span>Trámite</span></label>${seg('tramite', { TE1: 'TE1 Interior', TE2: 'TE2 Alumbrado', TE3: 'TE3 Cerco' })}
-      ${t !== 'TE3' ? `<label class="field"><span>Potencia declarada (kW)</span><input inputmode="decimal" data-k="potencia" value="${esc(st.potencia)}" placeholder="Ej: 12"></label>` : ''}
-      ${t !== 'TE2' ? `<label class="field"><span>Destino de la propiedad</span>${sel('destino', DESTINOS, 'Vivienda, comercio u otro no listado')}</label>` : ''}
+      <label class="field"><span>Trámite</span></label>${seg('tramite', { TE1: 'TE1 Interior', TE2: 'TE2 Alumbrado', TE3: 'TE3 Cerco', TE4: 'TE4 Generación' })}
+      ${t !== 'TE3' ? `<label class="field"><span>${t === 'TE4' ? 'Potencia del generador (kW)' : 'Potencia declarada (kW)'}</span><input inputmode="decimal" data-k="potencia" value="${esc(st.potencia)}" placeholder="Ej: 12"></label>` : ''}
+      ${t !== 'TE2' && t !== 'TE4' ? `<label class="field"><span>Destino de la propiedad</span>${sel('destino', DESTINOS, 'Vivienda, comercio u otro no listado')}</label>` : ''}
       ${t === 'TE1' ? `<label class="field"><span>Giro específico</span>${sel('giro', GIROS, 'Elige el giro')}</label>
         ${chk('edificio', 'Edificio o conjunto habitacional')}${chk('reunion', 'Local de reunión de personas')}${chk('explosivos', 'Tiene ambientes explosivos')}${chk('empalmeMT', 'Conectada por empalme de media tensión')}${chk('generacion', 'Tiene generación propia (grupo electrógeno u otra)')}
         ${chk('nch4', 'Se diseñó con la NCh Elec. 4/2003 (tiene permiso o solicitud anterior al 12-07-2021)')}
         ${st.nch4 ? `<label class="field"><span>Fecha del permiso o solicitud</span><input type="date" data-k="fechaDoc" value="${esc(st.fechaDoc)}"></label><p class="min"><a href="#/norma-aplica">⚖️ Revisar si de verdad aplica la NCh 4/2003</a></p>` : ''}
         ${chk('viviendaSocial', 'Proyecto de vivienda social')}${chk('profesional', 'Declaro como profesional (arquitecto o constructora)')}` : ''}
       ${t === 'TE2' ? `${chk('empalmeMT', 'Alguna luminaria o circuito sale de un empalme MT')}${chk('apoyo', 'Hay luminarias en postes de la distribuidora')}${chk('solar', 'Luminarias LED solares (autoenergizadas)')}<p class="min"><a href="#/alumbrado">🛣️ Clases y memoria de alumbrado</a></p>` : ''}
-      ${(t === 'TE1' && st.explosivos) || st.destino === 'Ambientes explosivos' ? `<label class="field"><span>Tu clase de instalador</span></label>${seg('clase', { A: 'A', B: 'B', C: 'C', D: 'D' })}` : ''}
+      ${t === 'TE4' ? `${chk('gda', 'Hice la solicitud de conexión en la plataforma GDA')}${chk('potInversa', 'Tiene protección de potencia inversa')}${chk('empalmeMT', 'Conectado a empalme de media tensión')}${chk('bess', 'Tiene almacenamiento en baterías')}
+        ${st.bess ? `<label class="field"><span>Capacidad de las baterías (kWh)</span><input inputmode="decimal" data-k="kwh" value="${esc(st.kwh)}" placeholder="Ej: 10"></label>${seg('quimica', { litio: 'Litio', plomo: 'Plomo ácido' })}` : ''}
+        <p class="min"><a href="#/instalacion-fv">☀️ Calcular el sistema FV</a> · <a href="#/iviv/nuevo">📸 Hacer el IVIV</a></p>` : ''}
+      ${(t === 'TE1' && st.explosivos) || (t === 'TE4' && st.empalmeMT) || (t !== 'TE2' && t !== 'TE4' && st.destino === 'Ambientes explosivos') ? `<label class="field"><span>Tu clase de instalador</span></label>${seg('clase', { A: 'A', B: 'B', C: 'C', D: 'D' })}` : ''}
       <section class="result">
         <div class="big">${esc(TRAMITES_TE[t])}</div>
         ${r.avisos.filter((a) => a.tipo === 'error').map((a) => `<p class="warn">⛔ ${esc(a.texto)}</p>`).join('')}
@@ -240,13 +244,22 @@ export function vistaDeclarar(app, setTitle) {
         <h4>📝 Lo que te pregunta el formulario</h4><table class="ap-req">${r.campos.map((c) => `<tr><td>Paso ${c.paso} · ${esc(c.campo)}</td><td>${esc(c.valor)}</td></tr>`).join('')}</table>
         ${r.avisos.filter((a) => a.tipo !== 'error').map((a) => `<p class="${a.tipo === 'warn' ? 'warn' : 'note'}">${esc(a.texto)}</p>`).join('')}
       </section>
+      ${t === 'TE4' && st.empalmeMT ? `<details class="decl-chk"><summary><b>⚡ Ajustes de la protección RI en MT</b></summary>
+        <p class="note">Si el fabricante no declara los ajustes en MT, el instalador puede hacer una declaración jurada simple con: los ajustes del inversor o RI centralizada, el manual del fabricante (en español o inglés) con las páginas donde aparecen, que la RI integrada tiene contraseña o la centralizada estará sellada (art. 5-13), el tiempo de detección de isla de máximo 2 s (art. 5-14), la reconexión gradual (art. 5-16) y el rango de factor de potencia (art. 5-18).</p>
+        <table class="ap-req"><tr><td><b>Rango</b></td><td><b>Tiempo de despeje</b></td></tr>${AJUSTES_RI_MT.map(([a, b]) => `<tr><td>${a}</td><td>${b}</td></tr>`).join('')}</table>
+        <p class="min">${esc(RECONEXION_RI)}</p></details>` : ''}
+      ${t === 'TE4' ? (() => { const k = st.te4tipo in CHECKS_TE4 ? st.te4tipo : 'fv'; const ck = CHECKS_TE4[k]; const marc = st.chk4[k] || {}; const tot = totalItemsTE4(k); const ok = Object.values(marc).filter(Boolean).length; return `<details class="decl-chk" ${st.te4abierto ? 'open' : ''}><summary><b>✔️ Autorrevisión: checklist SEC del TE4</b> <small>${ok} de ${tot}</small></summary>
+        ${seg('te4tipo', { fv: 'FV string o central', micro: 'Microinversor', cogen: 'Cogeneración', gral: 'Otras ERNC' })}
+        <p class="note">Puntos que revisa la SEC al pre-fiscalizar un TE4 (${esc(ck.titulo)}, planilla ${ck.version}). Las referencias citan la numeración RGR de esa versión.</p>
+        ${ck.secciones.map(([tit, it]) => `<h4>${esc(tit)}</h4>${it.map(([id, tx, ref]) => `<label class="chk"><input type="checkbox" data-chk4="${id}" ${marc[id] ? 'checked' : ''}> <span class="pre"><b>${id}</b> ${esc(tx)}${ref ? `<small class="min">${esc(ref)}</small>` : ''}</span></label>`).join('')}`).join('')}
+        <button type="button" class="btn ghost" data-a="limpiar4">Desmarcar todo</button></details>`; })() : ''}
       ${t === 'TE1' && !st.nch4 ? (() => { const tot = totalItemsHabitacional(); const ok = Object.values(st.chk).filter(Boolean).length; return `<details class="decl-chk"><summary><b>✔️ Autorrevisión: checklist SEC de casa habitacional (DS 8)</b> <small>${ok} de ${tot}</small></summary>
         <p class="note">Son los mismos puntos que revisa la SEC en la fiscalización de un TE1 habitacional. Márcalos antes de declarar.</p>
         ${CHECK_HABITACIONAL.map(([n, tit, it]) => `<h4>${n}. ${esc(tit)}</h4>${it.map(([id, tx, ref]) => `<label class="chk"><input type="checkbox" data-chk="${id}" ${st.chk[id] ? 'checked' : ''}> <span><b>${id}</b> ${esc(tx)}${ref ? ` <small class="min">${esc(ref)}</small>` : ''}</span></label>`).join('')}`).join('')}
         <button type="button" class="btn ghost" data-a="limpiar">Desmarcar todo</button></details>`; })() : ''}
       <section class="decl-links"><h4>🔗 Enlaces oficiales SEC</h4>
         <a class="hero" href="${INGRESO_EDECLARADOR}" data-ext><span class="ic">🖥️</span><span><b>Ingresar al e-Declarador</b><small>Con tu RUT y contraseña de la SEC</small></span></a>
-        <div class="dist-lista">${(CHECKLISTS_SEC[t === 'TE1' && st.nch4 ? 'TE1N4' : t] || []).map(([n, u]) => `<a href="${esc(u)}" data-ext><span><b>Checklist ${esc(n)}</b><small>${t === 'TE1' ? (st.nch4 ? 'TE1 NCh 4/2003' : 'TE1 DS 8') : t} · el que usa la SEC al revisar (PDF)</small></span><span>›</span></a>`).join('')}
+        <div class="dist-lista">${(t === 'TE4' ? [] : CHECKLISTS_SEC[t === 'TE1' && st.nch4 ? 'TE1N4' : t] || []).map(([n, u]) => `<a href="${esc(u)}" data-ext><span><b>Checklist ${esc(n)}</b><small>${t === 'TE1' ? (st.nch4 ? 'TE1 NCh 4/2003' : 'TE1 DS 8') : t} · el que usa la SEC al revisar (PDF)</small></span><span>›</span></a>`).join('')}
         ${DOCS_EDECLARADOR.map((x) => `<a href="${esc(x.url)}" data-ext><span><b>${esc(x.t)}</b><small>PDF de la SEC</small></span><span>›</span></a>`).join('')}
         <a href="${PAGINA_EDECLARADOR}" data-ext><span><b>Página e-Declarador de la SEC</b><small>Registro, pasos y todos los checklists</small></span><span>›</span></a></div>
         <p class="min">Consultas sobre los formularios: <b>${CORREO_TE1}</b></p></section>
@@ -256,10 +269,12 @@ export function vistaDeclarar(app, setTitle) {
   const save = () => guardarEstado('declarar', st);
   const rr = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
   host.addEventListener('click', (e) => { const b = e.target.closest('button[data-k]'); if (b) { st[b.dataset.k] = b.dataset.v; save(); rr(); } });
-  host.addEventListener('click', (e) => { if (e.target.closest('[data-a="limpiar"]')) { st.chk = {}; save(); rr(); } });
+  host.addEventListener('click', (e) => { if (e.target.closest('[data-a="limpiar"]')) { st.chk = {}; save(); rr(); } if (e.target.closest('[data-a="limpiar4"]')) { st.chk4[st.te4tipo] = {}; save(); rr(); } });
+  host.addEventListener('toggle', (e) => { if (e.target.matches?.('details.decl-chk') && e.target.querySelector('[data-chk4]')) { st.te4abierto = e.target.open; save(); } }, true);
+  host.addEventListener('change', (e) => { const c = e.target.dataset.chk4; if (c) { const k = st.te4tipo; st.chk4[k] = st.chk4[k] || {}; st.chk4[k][c] = e.target.checked; save(); const d = e.target.closest('details'); const sm = d?.querySelector('summary small'); if (sm) sm.textContent = `${Object.values(st.chk4[k]).filter(Boolean).length} de ${totalItemsTE4(k)}`; } });
   host.addEventListener('change', (e) => { const c = e.target.dataset.chk; if (c) { st.chk[c] = e.target.checked; save(); const sm = host.querySelector('.decl-chk summary small'); if (sm) sm.textContent = `${Object.values(st.chk).filter(Boolean).length} de ${totalItemsHabitacional()}`; } });
-  host.addEventListener('change', (e) => { const t = e.target; if (t.dataset.k && t.dataset.k !== 'potencia') { st[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; save(); rr(); } });
-  host.addEventListener('input', (e) => { const t = e.target; if (t.dataset.k === 'potencia') { st.potencia = t.value.replace(',', '.'); save(); const pos = t.selectionStart; rr(); const i = host.querySelector('[data-k="potencia"]'); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } } });
+  host.addEventListener('change', (e) => { const t = e.target; if (t.dataset.k && t.dataset.k !== 'potencia' && t.dataset.k !== 'kwh') { st[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; save(); rr(); } });
+  host.addEventListener('input', (e) => { const t = e.target; if (t.dataset.k === 'potencia' || t.dataset.k === 'kwh') { const k = t.dataset.k; st[k] = t.value.replace(',', '.'); save(); const pos = t.selectionStart; rr(); const i = host.querySelector(`[data-k="${k}"]`); i.focus(); try { i.setSelectionRange(pos, pos); } catch { /* */ } } });
   enlacesExternos(host);
   render();
 }
