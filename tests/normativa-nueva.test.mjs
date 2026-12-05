@@ -189,3 +189,26 @@ test('Buscador: pliegos RPTD, norma net billing y guía FV', () => {
   // Las preguntas de instalaciones interiores siguen respondiendo con los RIC
   assert.match(buscar(idx, 'cuántos circuitos puede tener un diferencial')[0].pliego, /RIC/);
 });
+
+test('Verificación FV aislada (ITG RIC N°9.1, 18.3)', () => {
+  assert.ok(V.TIPOS_INFORME.fvAislada);
+  const inf = V.nuevoInforme('fvAislada', { hoy: '2026-12-05' });
+  const items = inf.secciones.flatMap((s) => s.items);
+  assert.equal(items.length, 28);
+  assert.ok(items.every((it) => /ITG RIC N°9\.1 18\.3\.\d+/.test(it.ref)), 'cada punto cita su 18.3.x');
+  const refs = new Set(items.map((it) => it.ref.match(/18\.3\.(\d+)/)[1]));
+  assert.equal(refs.size, 28);
+  assert.equal(inf.datos.quimica, 'litio');
+  assert.match(V.conclusionSugerida(inf), /Faltan 28/);
+  items.forEach((it) => { it.estado = 'ok'; });
+  assert.match(V.conclusionSugerida(inf), /ITG RIC N°9\.1/);
+  items[0].estado = 'no';
+  assert.match(V.conclusionSugerida(inf), /NO cumple/);
+});
+
+test('Buscador: ITG 9.1 y guía de almacenamiento', () => {
+  const lee = (f) => JSON.parse(fs.readFileSync(new URL(`../${f}`, import.meta.url)));
+  const idx = construir(unir(unir(lee('ric-index.json'), lee('faq-sec.json')), lee('normas-extra.json')));
+  assert.ok(buscar(idx, 'controlador de carga PWM sistema aislado').slice(0, 5).some((x) => x.pliego === 'ITG RIC N°9.1'));
+  assert.ok(buscar(idx, 'baterías plomo ácido VRLA abiertas cerradas electrolito').slice(0, 8).some((x) => /Guía almacenamiento|RGR N°06|ITG/.test(x.pliego)));
+});

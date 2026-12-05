@@ -5,6 +5,7 @@ export const TIPOS_INFORME = {
   inicial: { titulo: 'Verificación inicial', sub: 'Inspección, pruebas y ensayos antes de la puesta en servicio · RIC N°19', icon: '📋', pliego: 'RIC N°19' },
   spt: { titulo: 'Puesta a tierra', sub: 'Inspección y medición del sistema de puesta a tierra · RIC N°06', icon: '⏚', pliego: 'RIC N°06' },
   emergF: { titulo: 'Vivienda de emergencia (Anexo F)', sub: 'Pruebas mínimas de verificación · procedimiento de excepción por catástrofe, Ñuble y Biobío (REX SEC 37325/2026)', icon: '🏕️', pliego: 'REX 37325 Anexo F' },
+  fvAislada: { titulo: 'FV aislada (off-grid)', sub: 'Verificación antes de la puesta en servicio de un sistema fotovoltaico aislado · ITG RIC N°9.1/2021, punto 18.3', icon: '🔋', pliego: 'ITG RIC N°9.1' },
   emergE: { titulo: 'Instalación apta para energización (Anexo E)', sub: 'Certificado para viviendas existentes con daños menores · procedimiento de excepción por catástrofe (REX SEC 37325/2026)', icon: '🔥', pliego: 'REX 37325 Anexo E' },
 };
 export const ESTADOS_ITEM = { ok: 'Cumple', no: 'No cumple', na: 'No aplica' };
@@ -81,6 +82,46 @@ export const PLANTILLAS = {
       ['Uniones aisladas al nivel del conductor (cinta de goma más cinta aislante)', 'Anexo A I.12'],
     ] },
   ],
+  fvAislada: [
+    { titulo: 'Montaje y rotulación', items: [
+      ['UG, módulos, tableros, conductores y componentes con el etiquetado, rotulación y señalética de la instrucción técnica', 'ITG RIC N°9.1 18.3.1 y sección 16'],
+      ['Fijación de la estructura', 'ITG RIC N°9.1 18.3.2 y sección 7'],
+      ['Fijación de los módulos fotovoltaicos a la estructura', 'ITG RIC N°9.1 18.3.3'],
+      ['Módulos fotovoltaicos sin daños', 'ITG RIC N°9.1 18.3.4'],
+    ] },
+    { titulo: 'Conductores y puesta a tierra', items: [
+      ['Todas las partes metálicas (estructuras y carcasas de equipos) conectadas a la tierra de protección', 'ITG RIC N°9.1 18.3.5 y 15.1'],
+      ['Conductores y conexiones sin esfuerzos mecánicos permanentes ni accidentales', 'ITG RIC N°9.1 18.3.6'],
+      ['Conductores y canalización según RIC N°03 y N°04 y la sección 11', 'ITG RIC N°9.1 18.3.7'],
+      ['La capacidad del conductor CC es mayor que la de su protección de sobrecorriente', 'ITG RIC N°9.1 18.3.11'],
+      ['Código de colores de CC según el punto 11.24', 'ITG RIC N°9.1 18.3.12'],
+      ['Código de colores de CA según el RIC N°04', 'ITG RIC N°9.1 18.3.13'],
+      ['Conductor fotovoltaico H1Z2Z2-K o equivalente', 'ITG RIC N°9.1 18.3.14'],
+    ] },
+    { titulo: 'Equipos, cajas y tableros', items: [
+      ['Caja de diodos de los módulos, inversores y demás componentes con el grado IP exigido', 'ITG RIC N°9.1 18.3.8'],
+      ['Tableros con el grado IP del lugar donde están instalados', 'ITG RIC N°9.1 18.3.9'],
+      ['Conexiones eléctricas según la sección 9', 'ITG RIC N°9.1 18.3.10'],
+      ['Funcionamiento del seccionador y de las cajas de conexión de arreglos', 'ITG RIC N°9.1 18.3.19'],
+      ['Cajas de conexión de arreglos según la sección 9', 'ITG RIC N°9.1 18.3.20'],
+      ['Corriente y tensión máximas del string dentro de los rangos de entrada del inversor o controlador de carga', 'ITG RIC N°9.1 18.3.21'],
+      ['La UG tiene en el tablero general o de distribución un automático y un diferencial de 300 mA o menos', 'ITG RIC N°9.1 18.3.24 y 14.10'],
+    ] },
+    { titulo: 'Pruebas y mediciones', items: [
+      ['Verificación de polaridad', 'ITG RIC N°9.1 18.3.15'],
+      ['Resistencia de aislamiento', 'ITG RIC N°9.1 18.3.16'],
+      ['Continuidad del sistema de puesta a tierra y de la red equipotencial', 'ITG RIC N°9.1 18.3.17'],
+      ['Puesta a tierra de servicio y protección dentro de lo exigido por el RIC N°06', 'ITG RIC N°9.1 18.3.18'],
+      ['Medición de corriente, tensión y frecuencia en los lados CC y CA del inversor', 'ITG RIC N°9.1 18.3.22'],
+      ['Tensión de circuito abierto de cada string sin superar la tensión máxima de entrada del inversor o controlador', 'ITG RIC N°9.1 18.3.23'],
+      ['Pruebas al inversor según su manual de instalación', 'ITG RIC N°9.1 18.3.25'],
+      ['Prueba de la protección diferencial electrónica con su transformador toroidal y contactor', 'ITG RIC N°9.1 18.3.26 y 14.17'],
+    ] },
+    { titulo: 'Documentación', items: [
+      ['Procedimiento de apagado de emergencia en el lugar, que parte desconectando la corriente alterna', 'ITG RIC N°9.1 18.3.27'],
+      ['Diagrama unilineal, conexionado de baterías y procedimientos de funcionamiento, carga, descarga y emergencia', 'ITG RIC N°9.1 18.3.28'],
+    ] },
+  ],
   emergE: [
     { titulo: 'Diagnóstico y reparación', items: [
       ['Revisión de daños en empalme, alimentador, tablero, canalizaciones, conductores y aparatos', 'Procedimiento de excepción, caso 3'],
@@ -143,6 +184,7 @@ export function nuevoInforme(tipo, { plantilla, perfil = {}, hoy = new Date().to
     instrumento: { marca: '', serie: '', calibracion: '' }, secciones: seccionesDesde(plantilla || PLANTILLAS[tipo]), observaciones: '', conclusion: '', fotos: [],
     inspector: { nombre: perfil.nombre || '', licencia: perfil.licencia || '', rut: perfil.rut || '' } };
   if (tipo === 'inicial') Object.assign(base, { datos: { tension: '220', sistema: 'mono', esquema: 'TT', potencia: '', tensionEnsayo: '500', rTierra: '', mediciones: [] } });
+  else if (tipo === 'fvAislada') Object.assign(base, { datos: { kwp: '', kwh: '', vbanco: '', quimica: 'litio', inversor: '', controlador: '', voc: '', rTierra: '' } });
   else if (tipo === 'emergF' || tipo === 'emergE') Object.assign(base, { datos: { numCliente: '', region: '', fibe: '', utm: '', hora: '', celular: '', profesion: '', clase: '' } });
   else Object.assign(base, { datos: { uso: 'ambas', electrodo: 'Barra copperweld', metodo: 'Caída de potencial (62%)', suelo: 'seco', lecturas: [], rFinal: '', cond62: false, vs: '50', i0: '0,03' } });
   return base;
@@ -202,6 +244,11 @@ export function conclusionSugerida(inf) {
   const malas = inf.tipo === 'inicial'
     ? (inf.datos.mediciones || []).filter((m) => evaluarCircuito(m, inf.datos.tensionEnsayo).cumple === false).length
     : inf.tipo === 'spt' ? (evaluarSPT(inf.datos).cumple === false ? 1 : 0) : 0;
+  if (inf.tipo === 'fvAislada') {
+    if (a.hechos < a.total) return `Faltan ${a.total - a.hechos} puntos por revisar.`;
+    if (a.no) return `La instalación NO cumple: ${a.no} punto${a.no > 1 ? 's' : ''} con observaciones. Deben corregirse y repetirse las pruebas antes de la puesta en marcha (ITG RIC N°9.1, 18.2).`;
+    return 'Se verificaron los aspectos del punto 18.3 de la ITG RIC N°9.1/2021 con resultados conformes. El sistema fotovoltaico aislado está en condiciones de ponerse en servicio.';
+  }
   if (inf.tipo === 'emergF' || inf.tipo === 'emergE') {
     if (a.hechos < a.total) return `Faltan ${a.total - a.hechos} puntos por revisar.`;
     if (a.no) return inf.tipo === 'emergF'

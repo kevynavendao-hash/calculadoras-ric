@@ -1,5 +1,6 @@
 # Arma normas-extra.json para el buscador: pliegos RPTD (DS 109), Norma Técnica de conexión y
 # operación de equipamientos de generación (net billing, 2019) y Guía de buenas y malas prácticas FV.
+# También la ITG RIC N°9.1/2021 (FV aisladas) y la guía "Sistemas de almacenamiento con energía solar FV en Chile" (GIZ, 2020).
 # Uso: python3 tools/indexar-extra.py <carpeta con RPTD-NN.txt, nt.txt y guia-fv.txt> normas-extra.json
 # Los .txt de RPTD y de la guía salen de "pdftotext -layout"; nt.txt de "pdftotext" sin -layout.
 import re, json, sys, os, glob
@@ -8,7 +9,7 @@ src, out = sys.argv[1], sys.argv[2]
 TIT = {}
 chunks = []
 pat = re.compile(r'^\s{0,24}(\d{1,2}(?:\.\d{1,2}){0,4})\.?\s{1,}(\S.*)$')
-skip = re.compile(r'\.{5,}|Pliego Técnico Normativo|SEC - División|P\s?á\s?g\s?i\s?n\s?a|Página\s*\d|^\s*—–——–\s*$|^\s*\d{1,3}\s*$', re.I)
+skip = re.compile(r'\.{5,}|\t{2,}|Pliego Técnico Normativo|SEC - División|P\s?á\s?g\s?i\s?n\s?a|Página\s*\d|^\s*—–——–\s*$|^\s*\d{1,3}\s*$', re.I)
 
 
 def agregar(code, n, partes):
@@ -23,12 +24,24 @@ def agregar(code, n, partes):
     chunks.append({'p': code, 'n': n, 'x': txt})
 
 
-def por_numeros(f, code):
+# En la guía de almacenamiento los títulos llevan el número al final: "LA BATERÍA      3.1"
+alt = re.compile(r'^\s*([A-ZÁÉÍÓÚÑ0-9][A-ZÁÉÍÓÚÑ0-9 :,()\-/]{3,90}?)\s{3,}(\d(?:\.\d{1,2}){1,3})\s*$')
+
+
+def por_numeros(f, code, desde=0, titulo_al_final=False):
     cur = {'n': '', 't': []}
-    for line in open(f, encoding='utf-8', errors='ignore'):
+    for i, line in enumerate(open(f, encoding='utf-8', errors='ignore')):
+        if i < desde:
+            continue
         line = line.rstrip('\n')
         if skip.search(line) or not line.strip():
             continue
+        if titulo_al_final:
+            ma = alt.match(line)
+            if ma:
+                agregar(code, cur['n'], cur['t'])
+                cur = {'n': ma.group(2), 't': [ma.group(1).capitalize() + ':']}
+                continue
         m = pat.match(line)
         if m and not re.match(r'^\d+([.,]\d+)?\s+(mm|m|A|V|kV|kW|W|%|°C|ºC)\b', line.strip()):
             num, rest = m.group(1), m.group(2)
@@ -88,7 +101,21 @@ if os.path.exists(g):
     TIT[code] = 'Guía de buenas y malas prácticas de instalaciones fotovoltaicas sobre techos (anexo checklist TE4)'
     por_numeros(g, code)
 
-chunks = [c for c in chunks if c['n']]  # portadas e índices sin número
+# ITG RIC N°9.1/2021: sistemas fotovoltaicos aislados de la red
+itg = os.path.join(src, 'itg-9.1.txt')
+if os.path.exists(itg):
+    code = 'ITG RIC N°9.1'
+    TIT[code] = 'Instalaciones fotovoltaicas aisladas de la red de distribución (off-grid, 2021)'
+    por_numeros(itg, code)
+
+# Guía de almacenamiento con energía solar FV (GIZ, Ministerio de Energía y SEC, 2020); se salta el índice
+alm = os.path.join(src, 'guia-almacenamiento.txt')
+if os.path.exists(alm):
+    code = 'Guía almacenamiento'
+    TIT[code] = 'Sistemas de almacenamiento con energía solar fotovoltaica en Chile (GIZ, Ministerio de Energía y SEC, 2020)'
+    por_numeros(alm, code, desde=260, titulo_al_final=True)
+
+chunks = [c for c in chunks if c['n'] and c['n'] != '0']  # portadas e índices sin número
 for c in chunks:
     if c['p'] == 'Guía FV SEC':  # quita los números de página del índice de prácticas
         c['x'] = re.sub(r' \d{1,2} (?=[a-z]\. )', ' ', re.sub(r'^([^.]{3,60}?) \d{1,2} (?=a\. )', r'\1: ', c['x']))
